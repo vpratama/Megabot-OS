@@ -126,13 +126,20 @@ mkdir -p "$TFTP/pxelinux.cfg" "$HTTP/live" "$HTTP/postinstall-script"
 # siapkan payload (selalu extract agar sinkron dengan ISO)
 log "Extract payload dari ISO..."
 command -v xorriso >/dev/null || die "xorriso belum terpasang"
-rm -f "$TFTP/vmlinuz" "$TFTP/initrd.img" "$TFTP/linux" "$TFTP/initrd.gz" "$HTTP/live/filesystem.squashfs"
+rm -f "$TFTP/vmlinuz" "$TFTP/initrd.img" "$TFTP/linux" "$TFTP/initrd.gz" \
+      "$HTTP/live/filesystem.squashfs" "$HTTP/live/vmlinuz" "$HTTP/live/initrd.img"
+mkdir -p "$HTTP/installer"
 xorriso -osirrox on -indev "$ISO" \
   -extract /live/vmlinuz "$TFTP/vmlinuz" \
   -extract /live/initrd.img "$TFTP/initrd.img" \
   -extract /live/filesystem.squashfs "$HTTP/live/filesystem.squashfs" \
   -extract /linux "$TFTP/linux" \
   -extract /initrd.gz "$TFTP/initrd.gz" >/dev/null
+# salin juga ke HTTP untuk iPXE
+cp -f "$TFTP/vmlinuz" "$HTTP/live/vmlinuz"
+cp -f "$TFTP/initrd.img" "$HTTP/live/initrd.img"
+cp -f "$TFTP/linux" "$HTTP/installer/linux"
+cp -f "$TFTP/initrd.gz" "$HTTP/installer/initrd.gz"
 
 # Mount/serve postinstall scripts
 if [ -d "$POSTINSTALL" ]; then
@@ -157,6 +164,8 @@ if [ "$MODE" = "netboot" ]; then
   # TORAM=1 menyalin filesystem ke RAM (butuh RAM besar; 460MB bisa OOM)
   APPEND_EXTRA=""
   [ "$TORAM" = "1" ] && APPEND_EXTRA=" toram"
+
+  # PXELINUX menu (untuk real device / PXE BIOS)
   cat > "$TFTP/pxelinux.cfg/default" <<EOF
 UI vesamenu.c32
 DEFAULT backup
@@ -177,7 +186,7 @@ LABEL backup
   MENU LABEL Backup / Clone disk (Boot Live ISO)
   MENU DEFAULT
   KERNEL vmlinuz
-  APPEND initrd=initrd.img boot=live components ip=dhcp fetch=http://${IP}:${HTTP_PORT}/live/filesystem.squashfs${APPEND_EXTRA} quiet video=1366x768
+  APPEND initrd=initrd.img boot=live components ip=dhcp fetch=http://${IP}:${HTTP_PORT}/live/filesystem.squashfs${APPEND_EXTRA} quiet video=1366x768 i8042.reset=1 i8042.nomux=1 atkbd.reset
 
 LABEL install
   MENU LABEL Install Debian (CLI, low memory mode)
@@ -188,6 +197,31 @@ LABEL local
   MENU LABEL Boot to HDD/SSD
   LOCALBOOT -1
 EOF
+
+  # iPXE script (untuk VirtualBox / client iPXE)
+  cat > "$HTTP/boot.ipxe" <<EOF
+#!ipxe
+set base http://${IP}:${HTTP_PORT}
+menu Megabot OS (Network Boot)
+item backup Backup / Clone disk (Boot Live ISO)
+item install Install Debian (CLI, low memory mode)
+item local Boot to HDD/SSD
+choose --default backup --timeout 10000 target && goto \${target}
+
+:backup
+kernel \${base}/live/vmlinuz boot=live components ip=dhcp fetch=\${base}/live/filesystem.squashfs${APPEND_EXTRA} quiet video=1366x768 i8042.reset=1 i8042.nomux=1 atkbd.reset
+initrd \${base}/live/initrd.img
+boot
+
+:install
+kernel \${base}/installer/linux lowmem=1 vga=791 --- quiet
+initrd \${base}/installer/initrd.gz
+boot
+
+:local
+exit
+EOF
+  cp -f "$HTTP/boot.ipxe" "$TFTP/boot.ipxe"
 fi
 
 chmod -R a+rX "$TFTP" "$HTTP" 2>/dev/null || true
@@ -197,6 +231,8 @@ log "ISO       : $ISO"
 log "Interface : $IFACE ($IP)"
 log "HTTP URL  : http://${IP}:${HTTP_PORT}/live/filesystem.squashfs"
 log "Postinstall: http://${IP}:${HTTP_PORT}/postinstall-script/<script>.sh"
+log "PXE BIOS  : pxelinux.0 (real device)"
+log "iPXE      : http://${IP}:${HTTP_PORT}/boot.ipxe (VirtualBox/iPXE)"
 log "Tekan Ctrl+C untuk stop"
 
 if [ "$MODE" = "http" ]; then
@@ -255,7 +291,10 @@ if [ "$DHCP_MODE" = "dhcp" ]; then
     --dhcp-range="$DHCP_RANGE_START,$DHCP_RANGE_END,12h" \
     --dhcp-option=3,$IP \
     --dhcp-option=6,1.1.1.1,8.8.8.8 \
-    --dhcp-boot=pxelinux.0 \
+    --dhcp-match=set:ipxe,175 \
+    --dhcp-userclass=set:ipxe,iPXE \
+    --dhcp-boot=tag:!ipxe,pxelinux.0 \
+    --dhcp-boot=tag:ipxe,boot.ipxe \
     --dhcp-no-override \
     --enable-tftp \
     --tftp-root="$TFTP" \
@@ -269,7 +308,10 @@ else
     --bind-interfaces \
     --except-interface=lo \
     --dhcp-range="$IP,proxy" \
-    --dhcp-boot=pxelinux.0 \
+    --dhcp-match=set:ipxe,175 \
+    --dhcp-userclass=set:ipxe,iPXE \
+    --dhcp-boot=tag:!ipxe,pxelinux.0 \
+    --dhcp-boot=tag:ipxe,boot.ipxe \
     --dhcp-no-override \
     --enable-tftp \
     --tftp-root="$TFTP" \

@@ -50,12 +50,17 @@ ISO memiliki 3 menu:
 3. **Boot to HDD/SSD** — Boot ke OS yang sudah ada di disk.
 
 Catatan live:
-- Login otomatis sebagai `root` dan masuk ke desktop Openbox.
+- Login otomatis sebagai `root` dan masuk ke desktop Openbox (terminal dibuka otomatis).
+- User/password: `root` / `megabot` (untuk login manual/SSH).
+- SSH server (`sshd`) aktif untuk debug remote.
 - Shortcut desktop: `Rescuezilla` dan `Terminal`.
 - Resolusi GUI default memilih resolusi maksimum monitor (dengan preferensi >= 1366x768 bila tersedia).
+- Driver grafis disertakan: Intel (`xserver-xorg-video-intel`, termasuk 852/855GM), VESA, dan FBDev (fallback).
 
-## Netboot (PXE BIOS)
-`netboot.sh` menyiapkan PXE BIOS (dnsmasq TFTP/DHCP) dan HTTP server untuk file live.
+## Netboot (PXE BIOS / iPXE)
+`netboot.sh` menyiapkan server netboot dengan dua jalur:
+- **PXE BIOS (PXELINUX)** untuk perangkat real BIOS.
+- **iPXE** untuk VirtualBox/client iPXE (script: `http://<ip-host>:8080/boot.ipxe`).
 
 Mode:
 - `netboot` — DHCP+TFTP PXE + HTTP (untuk boot live dari jaringan)

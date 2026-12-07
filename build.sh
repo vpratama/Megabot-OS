@@ -175,8 +175,9 @@ apt-get install -y --no-install-recommends --no-install-suggests \
   linux-image-686 live-boot systemd-sysv \
   firmware-linux-free firmware-misc-nonfree \
   xserver-xorg-core xserver-xorg-input-all \
-  xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-video-intel \
+  xserver-xorg-video-intel xserver-xorg-video-vesa xserver-xorg-video-fbdev \
   xinit x11-xserver-utils openbox pcmanfm lxterminal dbus-x11 policykit-1 lxpolkit \
+  openssh-server \
   python3-gi gir1.2-gtk-3.0 \
   zram-tools \
   ca-certificates iproute2 iputils-ping nano
@@ -215,6 +216,18 @@ for svc in rsyslog cron bluetooth cups cups-browsed avahi-daemon \
            ModemManager NetworkManager wpa_supplicant nbd-server; do
   systemctl disable "$svc" >/dev/null 2>&1 || true
 done
+
+# SSH server for live debugging (root password: megabot; empty password also allowed).
+mkdir -p /etc/ssh/sshd_config.d
+cat > /etc/ssh/sshd_config.d/10-live.conf <<'EOF'
+PermitRootLogin yes
+PasswordAuthentication yes
+PermitEmptyPasswords yes
+UsePAM yes
+EOF
+printf 'megabot\nmegabot\n' | passwd root >/dev/null 2>&1 || true
+passwd -u root >/dev/null 2>&1 || true
+systemctl enable ssh.service >/dev/null 2>&1 || true
 
 # English-only live system.
 echo 'LANG=en_US.UTF-8' > /etc/default/locale
@@ -309,7 +322,6 @@ if command -v xrandr >/dev/null 2>&1; then
       if [ "${MAX_W:-0}" -ge 1366 ] && [ "${MAX_H:-0}" -ge 768 ]; then
         xrandr --output "$OUT" --mode "$MAX_MODE" 2>/dev/null || true
       else
-        # Monitor max is below 1366x768; keep its maximum available mode.
         xrandr --output "$OUT" --mode "$MAX_MODE" 2>/dev/null || true
       fi
     fi
@@ -327,7 +339,10 @@ if command -v pcmanfm >/dev/null 2>&1; then
   pcmanfm --desktop >/tmp/pcmanfm.log 2>&1 &
 fi
 
-# Keep session alive (no autolaunch; use desktop shortcuts).
+# Start terminal by default.
+lxterminal >/tmp/lxterminal.log 2>&1 &
+
+# Keep session alive.
 wait
 EOF
 chmod +x "$CHROOT/root/.xinitrc"
@@ -445,7 +460,7 @@ LABEL backup
   MENU LABEL Backup / Clone disk (Boot Live ISO)
   MENU DEFAULT
   KERNEL /live/vmlinuz
-  APPEND initrd=/live/initrd.img boot=live components quiet video=1366x768
+  APPEND initrd=/live/initrd.img boot=live components quiet video=1366x768 i8042.reset=1 i8042.nomux=1 atkbd.reset
 
 LABEL install
   MENU LABEL Install Debian (CLI, low memory mode)
@@ -479,7 +494,7 @@ set color_normal=light-gray/black
 set color_highlight=white/black
 
 menuentry "Backup / Clone disk (Boot Live ISO)" {
-    linux /live/vmlinuz boot=live components quiet video=1366x768
+    linux /live/vmlinuz boot=live components quiet video=1366x768 i8042.reset=1 i8042.nomux=1 atkbd.reset
     initrd /live/initrd.img
 }
 menuentry "Install Debian (CLI, low memory mode)" {
