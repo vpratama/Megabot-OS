@@ -1,0 +1,12 @@
+# Build artifacts / cache (workspace)
+workspace/*
+!workspace/assets/
+!workspace/assets/**
+
+# ISO output
+iso/*.iso
+
+# Logs/temp
+*.log
+*.tmp
+*.swp
