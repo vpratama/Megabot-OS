@@ -186,7 +186,7 @@ LABEL backup
   MENU LABEL Backup / Clone disk (Boot Live ISO)
   MENU DEFAULT
   KERNEL vmlinuz
-  APPEND initrd=initrd.img boot=live components ip=dhcp fetch=http://${IP}:${HTTP_PORT}/live/filesystem.squashfs${APPEND_EXTRA} quiet video=1366x768 i8042.reset=1 i8042.nomux=1 atkbd.reset
+  APPEND initrd=initrd.img boot=live components ip=dhcp fetch=http://${IP}:${HTTP_PORT}/live/filesystem.squashfs${APPEND_EXTRA} quiet video=1366x768 i8042.reset=1
 
 LABEL install
   MENU LABEL Install Debian (CLI, low memory mode)
@@ -209,7 +209,7 @@ item local Boot to HDD/SSD
 choose --default backup --timeout 10000 target && goto \${target}
 
 :backup
-kernel \${base}/live/vmlinuz boot=live components ip=dhcp fetch=\${base}/live/filesystem.squashfs${APPEND_EXTRA} quiet video=1366x768 i8042.reset=1 i8042.nomux=1 atkbd.reset
+kernel \${base}/live/vmlinuz boot=live components ip=dhcp fetch=\${base}/live/filesystem.squashfs${APPEND_EXTRA} quiet video=1366x768 i8042.reset=1
 initrd \${base}/live/initrd.img
 boot
 

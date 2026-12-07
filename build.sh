@@ -334,13 +334,44 @@ if command -v pcmanfm >/dev/null 2>&1; then
   pcmanfm --desktop >/tmp/pcmanfm.log 2>&1 &
 fi
 
-# Start terminal by default.
+# Enable keypad mouse keys and start terminal by default.
+setxkbmap -option keypad:pointerkeys >/tmp/setxkbmap.log 2>&1 || true
 lxterminal >/tmp/lxterminal.log 2>&1 &
 
 # Keep session alive.
 wait
 EOF
 chmod +x "$CHROOT/root/.xinitrc"
+
+# Xorg fallback for old Intel 855GM / VESA (BIOS modes limited)
+mkdir -p "$CHROOT/etc/X11/xorg.conf.d"
+cat > "$CHROOT/etc/X11/xorg.conf.d/10-vesa-855gm.conf" <<'EOF'
+Section "Device"
+  Identifier "Card0"
+  Driver "vesa"
+EndSection
+
+Section "Monitor"
+  Identifier "Monitor0"
+  HorizSync 30-80
+  VertRefresh 50-75
+EndSection
+
+Section "Screen"
+  Identifier "Screen0"
+  Device "Card0"
+  Monitor "Monitor0"
+  DefaultDepth 16
+  SubSection "Display"
+    Depth 16
+    Modes "1024x768" "800x600" "640x480"
+  EndSubSection
+  SubSection "Display"
+    Depth 24
+    Modes "1024x768" "800x600" "640x480"
+  EndSubSection
+EndSection
+EOF
 
 # Desktop shortcuts
 cat > "$CHROOT/root/Desktop/rescuezilla.desktop" <<'EOF'
@@ -375,9 +406,13 @@ if [ -n "$KVER" ]; then
   MODDIR="$CHROOT/lib/modules/$KVER/kernel"
   # Rescue/backup does not need sound, webcam/TV, InfiniBand, staging,
   # data-acquisition, sensors, MTD or iSCSI-target modules.
-  rm -rf "$MODDIR/sound" "$MODDIR/drivers/media" "$MODDIR/drivers/infiniband" \
+  rm -rf "$MODDIR/sound" "$MODDIR/drivers/infiniband" \
          "$MODDIR/drivers/staging" "$MODDIR/drivers/comedi" "$MODDIR/drivers/iio" \
          "$MODDIR/drivers/mtd" "$MODDIR/drivers/target" 2>/dev/null || true
+  # Keep drivers/media/cec (i915/drm dependency) but prune the rest of media.
+  if [ -d "$MODDIR/drivers/media" ]; then
+    find "$MODDIR/drivers/media" -mindepth 1 -maxdepth 1 -type d ! -name 'cec' -exec rm -rf {} + 2>/dev/null || true
+  fi
 fi
 
 # Mesa DRI + LLVM + Z3 are only needed for hardware 3D. GTK/Openbox use
@@ -455,7 +490,7 @@ LABEL backup
   MENU LABEL Backup / Clone disk (Boot Live ISO)
   MENU DEFAULT
   KERNEL /live/vmlinuz
-  APPEND initrd=/live/initrd.img boot=live components quiet video=1366x768 i8042.reset=1 i8042.nomux=1 atkbd.reset
+  APPEND initrd=/live/initrd.img boot=live components quiet video=1366x768 i8042.reset=1
 
 LABEL install
   MENU LABEL Install Debian (CLI, low memory mode)
@@ -489,7 +524,7 @@ set color_normal=light-gray/black
 set color_highlight=white/black
 
 menuentry "Backup / Clone disk (Boot Live ISO)" {
-    linux /live/vmlinuz boot=live components quiet video=1366x768 i8042.reset=1 i8042.nomux=1 atkbd.reset
+    linux /live/vmlinuz boot=live components quiet video=1366x768 i8042.reset=1
     initrd /live/initrd.img
 }
 menuentry "Install Debian (CLI, low memory mode)" {

@@ -50,12 +50,12 @@ ISO memiliki 3 menu:
 3. **Boot to HDD/SSD** — Boot ke OS yang sudah ada di disk.
 
 Catatan live:
-- Login otomatis sebagai `root` dan masuk ke desktop Openbox (terminal dibuka otomatis).
+- Login otomatis sebagai `root` dan masuk ke desktop Openbox (terminal dibuka otomatis, dengan `setxkbmap -option keypad:pointerkeys`).
 - User/password: `root` / `megabot` (untuk login manual/SSH).
 - SSH server (`sshd`) aktif untuk debug remote.
 - Shortcut desktop: `Rescuezilla` dan `Terminal`.
 - Resolusi GUI default memilih resolusi maksimum monitor (dengan preferensi >= 1366x768 bila tersedia).
-- Driver grafis disertakan: Intel (`xserver-xorg-video-intel`, termasuk 852/855GM), VESA, dan FBDev (fallback).
+- Driver grafis disertakan: Intel (`xserver-xorg-video-intel`, termasuk 852/855GM), VESA, dan FBDev (fallback). Untuk PeopleBot/855GM disertakan config Xorg VESA fallback (1024x768) bila KMS/i915 tidak tersedia.
 
 ## Netboot (PXE BIOS / iPXE)
 `netboot.sh` menyiapkan server netboot:
