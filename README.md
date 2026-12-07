@@ -58,9 +58,9 @@ Catatan live:
 - Driver grafis disertakan: Intel (`xserver-xorg-video-intel`, termasuk 852/855GM), VESA, dan FBDev (fallback).
 
 ## Netboot (PXE BIOS / iPXE)
-`netboot.sh` menyiapkan server netboot dengan dua jalur:
+`netboot.sh` menyiapkan server netboot:
 - **PXE BIOS (PXELINUX)** untuk perangkat real BIOS.
-- **iPXE** untuk VirtualBox/client iPXE (script: `http://<ip-host>:8080/boot.ipxe`).
+- Client **iPXE** (termasuk VirtualBox iPXE ROM) diarahkan/chain ke **PXELINUX** agar menu/boot flow sama.
 
 Mode:
 - `netboot` — DHCP+TFTP PXE + HTTP (untuk boot live dari jaringan)

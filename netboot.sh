@@ -232,7 +232,7 @@ log "Interface : $IFACE ($IP)"
 log "HTTP URL  : http://${IP}:${HTTP_PORT}/live/filesystem.squashfs"
 log "Postinstall: http://${IP}:${HTTP_PORT}/postinstall-script/<script>.sh"
 log "PXE BIOS  : pxelinux.0 (real device)"
-log "iPXE      : http://${IP}:${HTTP_PORT}/boot.ipxe (VirtualBox/iPXE)"
+log "iPXE      : chain ke pxelinux.0 (VirtualBox/iPXE)"
 log "Tekan Ctrl+C untuk stop"
 
 if [ "$MODE" = "http" ]; then
@@ -294,7 +294,7 @@ if [ "$DHCP_MODE" = "dhcp" ]; then
     --dhcp-match=set:ipxe,175 \
     --dhcp-userclass=set:ipxe,iPXE \
     --dhcp-boot=tag:!ipxe,pxelinux.0 \
-    --dhcp-boot=tag:ipxe,boot.ipxe \
+    --dhcp-boot=tag:ipxe,pxelinux.0 \
     --dhcp-no-override \
     --enable-tftp \
     --tftp-root="$TFTP" \
@@ -311,7 +311,7 @@ else
     --dhcp-match=set:ipxe,175 \
     --dhcp-userclass=set:ipxe,iPXE \
     --dhcp-boot=tag:!ipxe,pxelinux.0 \
-    --dhcp-boot=tag:ipxe,boot.ipxe \
+    --dhcp-boot=tag:ipxe,pxelinux.0 \
     --dhcp-no-override \
     --enable-tftp \
     --tftp-root="$TFTP" \

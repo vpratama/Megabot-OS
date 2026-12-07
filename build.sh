@@ -306,9 +306,10 @@ modprobe serio_raw 2>/dev/null || true
 
 # Resolution: default = maximum supported by monitor, minimum = 1366x768.
 if command -v xrandr >/dev/null 2>&1; then
-  OUT=$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}')
-  if [ -n "$OUT" ]; then
-    MAX_MODE=$(xrandr 2>/dev/null | awk -v out="$OUT" '
+  XR=$(xrandr 2>/dev/null || true)
+  OUT=$(printf '%s\n' "$XR" | awk '/ connected/{print $1; exit}')
+  if [ -n "$OUT" ] && [ "$OUT" != "default" ]; then
+    MAX_MODE=$(printf '%s\n' "$XR" | awk -v out="$OUT" '
       $1==out {found=1; next}
       found && /^[A-Za-z0-9-]+ connected/ {found=0}
       found && $1 ~ /^[0-9]+x[0-9]+$/ {
@@ -317,13 +318,7 @@ if command -v xrandr >/dev/null 2>&1; then
       }
       END{print mode}')
     if [ -n "$MAX_MODE" ]; then
-      MAX_W=$(echo "$MAX_MODE" | cut -dx -f1)
-      MAX_H=$(echo "$MAX_MODE" | cut -dx -f2)
-      if [ "${MAX_W:-0}" -ge 1366 ] && [ "${MAX_H:-0}" -ge 768 ]; then
-        xrandr --output "$OUT" --mode "$MAX_MODE" 2>/dev/null || true
-      else
-        xrandr --output "$OUT" --mode "$MAX_MODE" 2>/dev/null || true
-      fi
+      xrandr --output "$OUT" --mode "$MAX_MODE" >/dev/null 2>&1 || true
     fi
   fi
 fi
