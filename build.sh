@@ -111,6 +111,10 @@ export DEBIAN_FRONTEND=noninteractive
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export LANG=C
 
+# apt sandbox can fail in minimal chroots; run as root inside the build chroot.
+mkdir -p /etc/apt/apt.conf.d
+echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99sandbox-root
+
 # ---------------------------------------------------------------------------
 # Lean initramfs: only target/PeopleBot + common test hardware modules.
 # This cuts the initrd from ~41 MB (MODULES=most) to ~19 MB and reduces
