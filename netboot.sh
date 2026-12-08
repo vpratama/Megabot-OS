@@ -100,24 +100,57 @@ if [ -z "$ICS_UPLINK" ]; then
 fi
 [ -n "$ICS_UPLINK" ] || log "WARNING: uplink internet tidak terdeteksi (ICS mungkin tidak aktif)"
 
-# setup LAN IP + ICS (dhcp mode / http mode needs IP too)
+# setup LAN IP
 if [ "$DHCP_MODE" = "dhcp" ] || [ "$MODE" = "http" ]; then
-  log "Setup IP LAN $LAN_IP/$LAN_CIDR di $IFACE..."
-  ip addr flush dev "$IFACE" || true
-  ip addr add "$LAN_IP/$LAN_CIDR" dev "$IFACE" || true
-  ip link set "$IFACE" up || true
-  IP="$LAN_IP"
-
-  if [ -n "$ICS_UPLINK" ] && [ "$ICS_UPLINK" != "$IFACE" ]; then
-    log "Setup ICS: $ICS_UPLINK -> $IFACE"
-    sysctl -w net.ipv4.ip_forward=1 >/dev/null || true
-    iptables -t nat -C POSTROUTING -o "$ICS_UPLINK" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -o "$ICS_UPLINK" -j MASQUERADE
-    iptables -C FORWARD -i "$ICS_UPLINK" -o "$IFACE" -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -A FORWARD -i "$ICS_UPLINK" -o "$IFACE" -m state --state RELATED,ESTABLISHED -j ACCEPT
-    iptables -C FORWARD -i "$IFACE" -o "$ICS_UPLINK" -j ACCEPT 2>/dev/null || iptables -A FORWARD -i "$IFACE" -o "$ICS_UPLINK" -j ACCEPT
+  if [ "${KEEP_IP:-0}" = "1" ]; then
+    # Jangan ubah IP interface (berguna untuk bridged/host-only dengan IP existing)
+    IP=$(ip -4 -o addr show dev "$IFACE" | awk '{print $4}' | cut -d/ -f1 | head -n1)
+    if [ -z "$IP" ]; then
+      log "Setup IP LAN $LAN_IP/$LAN_CIDR di $IFACE (KEEP_IP=1, tapi belum ada IP)..."
+      ip addr add "$LAN_IP/$LAN_CIDR" dev "$IFACE" || true
+      IP="$LAN_IP"
+    else
+      log "KEEP_IP=1: memakai IP existing $IP di $IFACE (tidak flush)"
+    fi
+    ip link set "$IFACE" up || true
+  else
+    log "Setup IP LAN $LAN_IP/$LAN_CIDR di $IFACE..."
+    ip addr flush dev "$IFACE" || true
+    ip addr add "$LAN_IP/$LAN_CIDR" dev "$IFACE" || true
+    ip link set "$IFACE" up || true
+    IP="$LAN_IP"
   fi
 else
+  # proxy mode: pakai IP yang sudah ada, atau set LAN_IP jika belum ada
   IP=$(ip -4 -o addr show dev "$IFACE" | awk '{print $4}' | cut -d/ -f1 | head -n1)
-  [ -n "$IP" ] || die "IP tidak ditemukan untuk interface $IFACE"
+  if [ -z "$IP" ]; then
+    log "Setup IP LAN $LAN_IP/$LAN_CIDR di $IFACE (proxy mode)..."
+    ip addr flush dev "$IFACE" || true
+    ip addr add "$LAN_IP/$LAN_CIDR" dev "$IFACE" || true
+    ip link set "$IFACE" up || true
+    IP="$LAN_IP"
+  else
+    log "Proxy mode: memakai IP existing $IP di $IFACE"
+  fi
+fi
+
+# Internet Connection Sharing (aktif di semua mode bila uplink tersedia)
+if [ "${ICS:-1}" = "1" ] && [ -n "$ICS_UPLINK" ] && [ "$ICS_UPLINK" != "$IFACE" ]; then
+  log "Setup ICS: $ICS_UPLINK -> $IFACE"
+  sysctl -w net.ipv4.ip_forward=1 >/dev/null || true
+  iptables -t nat -C POSTROUTING -o "$ICS_UPLINK" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -o "$ICS_UPLINK" -j MASQUERADE
+  iptables -C FORWARD -i "$ICS_UPLINK" -o "$IFACE" -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -A FORWARD -i "$ICS_UPLINK" -o "$IFACE" -m state --state RELATED,ESTABLISHED -j ACCEPT
+  iptables -C FORWARD -i "$IFACE" -o "$ICS_UPLINK" -j ACCEPT 2>/dev/null || iptables -A FORWARD -i "$IFACE" -o "$ICS_UPLINK" -j ACCEPT
+elif [ "${ICS:-1}" != "1" ]; then
+  log "ICS dinonaktifkan (ICS=0)"
+fi
+
+# Auto-range untuk DHCP bila KEEP_IP=1 dan range default tidak cocok dengan subnet
+if [ "${KEEP_IP:-0}" = "1" ] && [ "$DHCP_RANGE_START" = "192.168.254.50" ] && [ "$DHCP_RANGE_END" = "192.168.254.150" ]; then
+  PREFIX=$(echo "$IP" | awk -F. '{print $1"."$2"."$3}')
+  DHCP_RANGE_START="${PREFIX}.230"
+  DHCP_RANGE_END="${PREFIX}.245"
+  log "Auto DHCP range (KEEP_IP): ${DHCP_RANGE_START}-${DHCP_RANGE_END}"
 fi
 
 POSTINSTALL="$ROOT_DIR/postinstall-script"
@@ -198,28 +231,12 @@ LABEL local
   LOCALBOOT -1
 EOF
 
-  # iPXE script (untuk VirtualBox / client iPXE)
+  # iPXE script (untuk VirtualBox / client iPXE) -> chain ke PXELINUX
   cat > "$HTTP/boot.ipxe" <<EOF
 #!ipxe
-set base http://${IP}:${HTTP_PORT}
-menu Megabot OS (Network Boot)
-item backup Backup / Clone disk (Boot Live ISO)
-item install Install Debian (CLI, low memory mode)
-item local Boot to HDD/SSD
-choose --default backup --timeout 10000 target && goto \${target}
-
-:backup
-kernel \${base}/live/vmlinuz boot=live components ip=dhcp fetch=\${base}/live/filesystem.squashfs${APPEND_EXTRA} quiet video=1366x768 i8042.reset=1
-initrd \${base}/live/initrd.img
-boot
-
-:install
-kernel \${base}/installer/linux lowmem=1 vga=791 --- quiet
-initrd \${base}/installer/initrd.gz
-boot
-
-:local
-exit
+echo Chaining iPXE to PXELINUX...
+dhcp || true
+chain tftp://${IP}/pxelinux.0 || shell
 EOF
   cp -f "$HTTP/boot.ipxe" "$TFTP/boot.ipxe"
 fi
@@ -301,6 +318,7 @@ if [ "$DHCP_MODE" = "dhcp" ]; then
     --log-dhcp \
     --log-facility=- &
 else
+  # proxy DHCP: DHCP server lain memberi IP; dnsmasq hanya memberi PXE boot.
   dnsmasq \
     --conf-file= \
     --user=root \
@@ -312,6 +330,8 @@ else
     --dhcp-userclass=set:ipxe,iPXE \
     --dhcp-boot=tag:!ipxe,pxelinux.0 \
     --dhcp-boot=tag:ipxe,pxelinux.0 \
+    --pxe-service=tag:!ipxe,x86PC,"Megabot OS (PXELINUX)",pxelinux.0 \
+    --pxe-service=tag:ipxe,x86PC,"Megabot OS (iPXE->PXELINUX)",pxelinux.0 \
     --dhcp-no-override \
     --enable-tftp \
     --tftp-root="$TFTP" \
