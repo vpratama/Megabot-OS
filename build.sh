@@ -69,7 +69,7 @@ if [ -f "$KEYRING" ]; then
 else
   KEYRING_OPT=(--no-check-gpg)
 fi
-debootstrap --variant=minbase --arch=i386 --include=gpgv "${KEYRING_OPT[@]}" bookworm "$CHROOT" http://deb.debian.org/debian
+debootstrap --variant=minbase --arch=i386 --extractor=ar --include=gpgv "${KEYRING_OPT[@]}" bookworm "$CHROOT" http://deb.debian.org/debian
 
 log "Configure apt..."
 cat > "$CHROOT/etc/apt/sources.list" <<EOF
@@ -177,9 +177,9 @@ MOD
 apt-get update
 apt-get install -y --no-install-recommends --no-install-suggests \
   linux-image-686 live-boot systemd-sysv \
-  firmware-linux-free firmware-misc-nonfree \
+  firmware-linux-free firmware-linux-nonfree firmware-misc-nonfree \
   xserver-xorg-core xserver-xorg-input-all \
-  xserver-xorg-video-intel xserver-xorg-video-vesa xserver-xorg-video-fbdev \
+  xserver-xorg-video-intel xserver-xorg-video-vesa xserver-xorg-video-fbdev xserver-xorg-video-vmware \
   xinit x11-xserver-utils openbox pcmanfm lxterminal dbus-x11 policykit-1 lxpolkit \
   openssh-server \
   python3-gi gir1.2-gtk-3.0 \
@@ -280,6 +280,19 @@ if [ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ]; then
   . "$HOME/.bashrc"
 fi
 if [ -z "${DISPLAY:-}" ] && [ "$(tty)" = "/dev/tty1" ]; then
+  # Enable VESA-only Xorg config for Intel 82852/855GM (i915 broken on this target).
+  ENABLE_VESA_855GM=0
+  for d in /sys/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = "0x8086" ] || continue
+    case "$(cat "$d/device" 2>/dev/null)" in
+      0x3582|0x358e|0x2572) ENABLE_VESA_855GM=1; break ;;
+    esac
+  done
+  if [ "$ENABLE_VESA_855GM" = "1" ]; then
+    cp -f /root/10-vesa-855gm.conf /etc/X11/xorg.conf.d/10-vesa-855gm.conf 2>/dev/null || true
+  else
+    rm -f /etc/X11/xorg.conf.d/10-vesa-855gm.conf 2>/dev/null || true
+  fi
   exec startx
 fi
 EOF
@@ -347,9 +360,10 @@ wait
 EOF
 chmod +x "$CHROOT/root/.xinitrc"
 
-# Xorg fallback for old Intel 855GM / VESA (BIOS modes limited)
-mkdir -p "$CHROOT/etc/X11/xorg.conf.d"
-cat > "$CHROOT/etc/X11/xorg.conf.d/10-vesa-855gm.conf" <<'EOF'
+# Xorg fallback for old Intel 855GM / VESA (BIOS modes limited).
+# Disimpan sebagai template; diaktifkan hanya saat 855GM terdeteksi (lihat .bash_profile).
+mkdir -p "$CHROOT/etc/X11/xorg.conf.d" "$CHROOT/root"
+cat > "$CHROOT/root/10-vesa-855gm.conf" <<'EOF'
 Section "Device"
   Identifier "Card0"
   Driver "vesa"
@@ -376,6 +390,8 @@ Section "Screen"
   EndSubSection
 EndSection
 EOF
+# jangan paksa global (merusak VirtualBox/VMSVGA)
+rm -f "$CHROOT/etc/X11/xorg.conf.d/10-vesa-855gm.conf"
 
 # Desktop shortcuts
 cat > "$CHROOT/root/Desktop/rescuezilla.desktop" <<'EOF'
