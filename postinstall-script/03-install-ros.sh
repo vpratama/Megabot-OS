@@ -14,6 +14,8 @@ ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
 echo "Arsitektur: $ARCH"
 
 apt-get update
+# Install cmake dulu (dibutuhkan untuk build ROS/catkin).
+apt-get install -y cmake || true
 # Semua package apt di bawah ini sudah terbukti tersedia untuk arsitektur i386 (Debian 12):
 # build-essential, cmake, git, wget, curl, python3(+pip/venv), rosinstall-generator,
 # libboost(-all)-dev, libtinyxml2/liblz4/libbz2(-dev), libconsole-bridge, libgpgme,
