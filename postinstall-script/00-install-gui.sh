@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Postinstall: GUI (IceWM + Ly + Plymouth + NM GUI + File Manager + Archive Manager + Fastfetch)
-# Plus: bootscreen/login/wallpaper dari workspace/assets, tema IceWM IcePick, fastfetch di xterm
+# Plus: bootscreen/login/wallpaper dari workspace/assets, tema IceWM IcePick, fastfetch saat lxterminal pertama kali dibuka
 # Plus: locale/helper/documentation lengkap, package manager (.deb+Flatpak), driver app, update manager
 # Untuk Debian 12 (bookworm) i386
 
@@ -29,7 +29,7 @@ echo "[2/7] Install GUI base (IceWM + Ly + Xorg) dan ganti LightDM..."
 apt-get install -y \
   xserver-xorg xserver-xorg-video-all x11-xserver-utils x11-utils dbus-x11 policykit-1 \
   icewm plymouth plymouth-themes \
-  feh pcmanfm lxterminal xterm xarchiver htop \
+  feh pcmanfm lxterminal xarchiver htop \
   lxde-icon-theme adwaita-icon-theme \
   network-manager network-manager-gnome
 
@@ -371,20 +371,19 @@ echo "[5/7] Update manager + additional driver app..."
 apt-get install -y unattended-upgrades gnome-packagekit packagekit-tools \
   software-properties-gtk isenkram-cli || apt-get install -y unattended-upgrades packagekit || true
 
-echo "[6/7] Fastfetch + jalankan fastfetch saat xterm dibuka..."
+echo "[6/7] Fastfetch + jalankan fastfetch saat lxterminal pertama kali dibuka..."
 if ! command -v fastfetch >/dev/null 2>&1; then
   if apt-cache show fastfetch >/dev/null 2>&1; then
     apt-get install -y fastfetch || true
   fi
   if ! command -v fastfetch >/dev/null 2>&1; then
-    TMPD=$(mktemp -d)
+    TMPD="$(mktemp -d)"
     # Rilis fastfetch memakai nama arsitektur i686 (bukan i386).
-    case "$(dpkg --print-architecture)" in
-      i386) FF_ARCH=i686 ;;
-      armhf) FF_ARCH=armv7l ;;
-      arm64) FF_ARCH=aarch64 ;;
-      amd64) FF_ARCH=amd64 ;;
-      *) FF_ARCH="$(dpkg --print-architecture)" ;;
+    FF_ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
+    case "$FF_ARCH" in
+      i386|i686) FF_ARCH="i686" ;;
+      amd64|x86_64) FF_ARCH="amd64" ;;
+      arm64|aarch64) FF_ARCH="aarch64" ;;
     esac
     URL="https://github.com/fastfetch-cli/fastfetch/releases/latest/download/fastfetch-linux-${FF_ARCH}.deb"
     if wget -q -O "$TMPD/fastfetch.deb" "$URL"; then
@@ -396,28 +395,27 @@ if ! command -v fastfetch >/dev/null 2>&1; then
   fi
 fi
 
-# Tampilkan fastfetch hanya untuk shell interaktif yang dibuka langsung oleh xterm.
-install -d /etc/profile.d
-cat > /etc/profile.d/megabot-fastfetch-xterm.sh <<'EOF'
-# fastfetch saat xterm dibuka (bukan di terminal lain / shell bersarang).
-case "$-" in
-  *i*) ;;
-  *) return 0 2>/dev/null || exit 0 ;;
+# Tampilkan fastfetch saat lxterminal (GUI terminal) pertama kali dibuka.
+# Dihook lewat /etc/profile.d + /etc/bash.bashrc agar aktif untuk shell interaktif.
+cat > /etc/profile.d/megabot-fastfetch-lxterminal.sh <<'EOF'
+# fastfetch saat lxterminal pertama kali dibuka (bukan SSH/tmux/shell bersarang).
+case $- in *i*) ;; *) return 0 ;; esac
+[ -n "${MEGABOT_FASTFETCH_DONE:-}" ] && return 0
+__mb_parent="$(ps -o comm= -p "$PPID" 2>/dev/null | tr -d '[:space:]')"
+case "$__mb_parent" in
+  lxterminal|lxterminal-*)
+    if command -v fastfetch >/dev/null 2>&1; then
+      export MEGABOT_FASTFETCH_DONE=1
+      fastfetch
+    fi
+    ;;
 esac
-if [ -z "${MEGABOT_FASTFETCH_DONE:-}" ] && command -v fastfetch >/dev/null 2>&1; then
-  __mb_parent="$(ps -o comm= -p "$PPID" 2>/dev/null | tr -d '[:space:]')"
-  if [ "$__mb_parent" = "xterm" ]; then
-    export MEGABOT_FASTFETCH_DONE=1
-    fastfetch
-  fi
-  unset __mb_parent
-fi
+unset __mb_parent
 EOF
-
-# /etc/bash.bashrc dipakai shell interaktif non-login (cara xterm menjalankan bash).
-touch /etc/bash.bashrc
-if ! grep -q 'megabot-fastfetch-xterm.sh' /etc/bash.bashrc; then
-  printf '\n# fastfetch saat xterm dibuka\n[ -r /etc/profile.d/megabot-fastfetch-xterm.sh ] && . /etc/profile.d/megabot-fastfetch-xterm.sh\n' >> /etc/bash.bashrc
+chmod 644 /etc/profile.d/megabot-fastfetch-lxterminal.sh
+# /etc/bash.bashrc dipakai shell interaktif non-login (cara lxterminal menjalankan bash).
+if ! grep -q 'megabot-fastfetch-lxterminal.sh' /etc/bash.bashrc; then
+  printf '\n# fastfetch saat lxterminal pertama kali dibuka\n[ -r /etc/profile.d/megabot-fastfetch-lxterminal.sh ] && . /etc/profile.d/megabot-fastfetch-lxterminal.sh\n' >> /etc/bash.bashrc
 fi
 
 echo "[7/7] Rescuezilla (instalasi lengkap) + nbd..."
