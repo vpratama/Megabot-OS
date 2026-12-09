@@ -22,23 +22,35 @@ echo "==> Enable dan start RabbitMQ..."
 $SUDO systemctl enable --now rabbitmq-server
 $SUDO systemctl status rabbitmq-server --no-pager || true
 
-echo "==> Enable semua plugin RabbitMQ..."
-# enable semua plugin yang tersedia
-PLUGINS=$($SUDO rabbitmq-plugins list -m 2>/dev/null || true)
-if [ -n "$PLUGINS" ]; then
-  # shellcheck disable=SC2086
-  $SUDO rabbitmq-plugins enable --all || true
-else
-  $SUDO rabbitmq-plugins enable rabbitmq_management || true
-fi
+echo "==> Enable plugin RabbitMQ Management..."
+$SUDO rabbitmq-plugins enable rabbitmq_management
+$SUDO rabbitmq-plugins enable rabbitmq_management_agent
+$SUDO rabbitmq-plugins enable rabbitmq_web_dispatch
+$SUDO systemctl restart rabbitmq-server
 
+echo "==> Konfigurasi listener RabbitMQ (bind semua interface supaya bisa diakses luar)..."
+cat > /etc/rabbitmq/rabbitmq.conf <<'EOF'
+listeners.tcp.default = 5672
+management.tcp.ip = 0.0.0.0
+management.tcp.port = 15672
+EOF
+chown rabbitmq:rabbitmq /etc/rabbitmq/rabbitmq.conf
+chmod 0644 /etc/rabbitmq/rabbitmq.conf
 $SUDO systemctl restart rabbitmq-server
 
 echo "==> Status plugin aktif:"
 $SUDO rabbitmq-plugins list -E || true
 
-echo "==> Versi:"
-erl -eval 'erlang:display(erlang:system_info(otp_release)), halt().' -noshell || true
-$SUDO rabbitmqctl version || true
+echo "==> Buat user RabbitMQ (peoplebot / peoplebot) dengan akses management + semua vhost..."
+if ! $SUDO rabbitmqctl list_users | grep -qw peoplebot; then
+  $SUDO rabbitmqctl add_user peoplebot peoplebot
+fi
+$SUDO rabbitmqctl set_user_tags peoplebot management
+for VHOST in $($SUDO rabbitmqctl list_vhosts | tail -n +2); do
+  $SUDO rabbitmqctl set_permissions -p "$VHOST" peoplebot ".*" ".*" ".*"
+done
+
+echo "==> Status akhir RabbitMQ:"
+$SUDO rabbitmqctl status || true
 
 echo "==> Selesai"
