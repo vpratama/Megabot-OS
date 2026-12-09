@@ -11,7 +11,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 export DEBIAN_FRONTEND=noninteractive
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ASSETS="${MEGABOT_ASSETS:-$ROOT_DIR/workspace/assets}"
 ASSET_URL="${MEGABOT_ASSET_URL:-https://raw.githubusercontent.com/vpratama/Megabot-OS/main/workspace/assets}"
@@ -25,7 +25,7 @@ grep -q '^en_US.UTF-8 UTF-8' /etc/locale.gen || echo 'en_US.UTF-8 UTF-8' >> /etc
 locale-gen en_US.UTF-8 || true
 update-locale LANG=en_US.UTF-8 || true
 
-echo "[2/7] Install GUI base (IceWM + Ly + Xorg) dan ganti LightDM..."
+echo "[2/7] Install GUI base (IceWM + Ly + Xorg)..."
 apt-get install -y \
   xserver-xorg xserver-xorg-video-all x11-xserver-utils x11-utils dbus-x11 policykit-1 \
   icewm plymouth plymouth-themes \
@@ -34,6 +34,12 @@ apt-get install -y \
   network-manager network-manager-gnome
 
 systemctl enable NetworkManager.service || true
+
+# Terminal GUI default: lxterminal (satu-satunya).
+if command -v lxterminal >/dev/null 2>&1; then
+  update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/bin/lxterminal 50 2>/dev/null || true
+  update-alternatives --set x-terminal-emulator /usr/bin/lxterminal 2>/dev/null || true
+fi
 
 # --- Ly (TUI display manager) ---
 # Ly tidak ada di repo Debian 12, jadi dibangun dari source (versi C v0.6.0,
@@ -78,7 +84,7 @@ install_ly() {
   return 0
 }
 
-# Ganti LightDM dengan Ly bila Ly berhasil dipasang.
+# Pasang/aktifkan Ly (TUI display manager).
 if install_ly; then
   # Konfigurasi Ly: TTY 2, jam, dan perintah shutdown yang benar.
   if [ -f /etc/ly/config.ini ]; then
@@ -87,16 +93,12 @@ if install_ly; then
     sed -i 's|^#\?shutdown_cmd *=.*|shutdown_cmd = /sbin/shutdown -h now|' /etc/ly/config.ini
   fi
 
-  # Nonaktifkan/hapus LightDM lama (bila ada).
-  systemctl disable --now lightdm.service >/dev/null 2>&1 || true
-  apt-get purge -y lightdm lightdm-gtk-greeter >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/display-manager.service
-  rm -rf /etc/lightdm
-
   # Ly memakai tty2; getty di tty itu harus dimatikan agar tidak menumpuk.
   systemctl disable getty@tty2.service >/dev/null 2>&1 || true
   systemctl daemon-reload
   systemctl enable ly.service || true
+  # Pastikan login screen (display manager) adalah Ly, bukan lightdm.
+  ln -sf /usr/lib/systemd/system/ly.service /etc/systemd/system/display-manager.service
 else
   echo "WARNING: Ly tidak tersedia; display manager tidak diubah."
 fi
@@ -323,6 +325,7 @@ Type=Application
 Version=1.0
 Name=Terminal
 Comment=Terminal
+TryExec=lxterminal
 Exec=lxterminal
 Icon=$ICON_TERM
 Terminal=false
@@ -419,6 +422,10 @@ if ! grep -q 'megabot-fastfetch-lxterminal.sh' /etc/bash.bashrc; then
 fi
 
 echo "[7/7] Rescuezilla (instalasi lengkap) + nbd..."
+# Pasang sshfs dulu (sebelum Rescuezilla) agar mount remote via SSH tersedia.
+if ! command -v sshfs >/dev/null 2>&1; then
+  apt-get install -y sshfs || true
+fi
 if ! command -v rescuezilla >/dev/null 2>&1; then
   TMPD=$(mktemp -d)
   if wget -q -O "$TMPD/rescuezilla.deb" "https://github.com/rescuezilla/rescuezilla/releases/download/2.6.1/rescuezilla_2.6.1-1_all.deb"; then
