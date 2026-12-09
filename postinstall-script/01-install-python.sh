@@ -170,6 +170,11 @@ if [ -n "$PY312" ] && [ -x "$PY312" ]; then
   fi
 fi
 
+echo "==> Pasang setuptools untuk Python 3.12..."
+if [ -n "$PY312" ] && [ -x "$PY312" ]; then
+  $SUDO /usr/local/bin/python3.12 -m pip install "setuptools<82" || true
+fi
+
 echo "==> Selesai"
 echo "python   : $(python --version 2>&1 || true)"
 echo "python3  : $(python3 --version 2>&1 || true)"
