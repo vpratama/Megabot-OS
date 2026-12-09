@@ -113,14 +113,14 @@ curl -fsSL http://<ip-host>:8080/postinstall-script/01-install-python.sh | sudo 
 ```
 
 Script yang tersedia:
-- `00-install-gui.sh` — GUI stack (IceWM/LightDM) + tools desktop + package manager (.deb/Flatpak) + utilitas (untuk OS terpasang).
-- `01-install-python.sh` — install Python 3.12 sebagai default (`python`/`python3`) + Python 2.7 (`python2`).
-- `02-install-erlang-rabbitmq.sh` — install Erlang + RabbitMQ (Debian 12 i386) dan enable plugin RabbitMQ.
-- `03-install-ros.sh` — upaya install ROS kompatibel Debian 12 i386 (best effort).
-- `04-install-gui-tools.sh` — install GUI tools (Arduino IDE, Lite XL, GitKraken, CuteCom, MQTT Explorer, Queue Peek, Modern Websocket Client).
+- `00-install-gui.sh` — GUI stack untuk OS terpasang (Debian 12 i386): IceWM + **Ly** sebagai login/display manager (tanpa LightDM; Ly dibangun dari source v0.6.0). Ly menyediakan pilihan session saat login (mis. `shell`/console atau IceWM/GUI). Termasuk Plymouth/bootscreen + wallpaper dari `workspace/assets`, tema IceWM IcePick, fastfetch saat **lxterminal** pertama dibuka (satu-satunya terminal GUI), shortcut desktop (Computer/Home/Terminal -> lxterminal), package manager (.deb/Flatpak), update/driver tools, `sshfs`, lalu Rescuezilla.
+- `01-install-python.sh` — install Python 3.12 sebagai default (`python`/`python3`) + Python 2.7 (`python2`). Menjaga `/usr/bin/python3` sistem (Debian 3.11) agar modul `apt_pkg` tetap sehat; memasang pip untuk Python 3.12 dan `setuptools<82`.
+- `02-install-erlang-rabbitmq.sh` — install Erlang + RabbitMQ (repo Debian 12 i386), enable plugin management, bind listener ke `0.0.0.0:5672` / `0.0.0.0:15672`, dan buat user `peoplebot`/`peoplebot` (tag `management`, permission penuh pada semua vhost).
+- `03-install-ros.sh` — upaya install ROS Noetic dari source (catkin) untuk Debian 12 i386 (best effort, dijalankan sebagai root/tanpa `sudo`). Install `cmake` dulu, pakai pin `setuptools<81` (fix `pkg_resources`), perbaiki handler `command-not-found` (`CommandNotFound` path), siapkan workspace `$HOME/ros_catkin_ws` (perbaiki permission workspace lama), build `desktop` via catkin, lalu coba jalankan `roscore` dan sediakan cek `/usr/local/bin/check-ros`.
+- `04-install-gui-tools.sh` — install GUI tools dengan pemilihan paket yang support i386. Pada i386: Arduino IDE **1.8.19** (linux32), Geany (pengganti Lite XL), `gitk`+`git-gui` (pengganti GitKraken), `mosquitto-clients` (pengganti MQTT Explorer), `python3-websocket-client` (pengganti Modern Websocket Client); Queue Peek dilewati (binary resmi hanya x86_64). Path amd64 tetap memakai paket/AppImage asli bila tersedia.
 - `05-install-cockpit-ics.sh` — install Cockpit + konfigurasi Ethernet `192.168.254.1/24`, DHCP, dan ICS (WiFi -> Ethernet).
 
-> Catatan: beberapa aplikasi (terutama paket modern/Electron/AppImage) mungkin tidak menyediakan binary i386 resmi. Script akan mencoba jalur yang tersedia dan memberi fallback bila tidak kompatibel.
+> Catatan: beberapa aplikasi upstream (terutama Electron/AppImage modern) tidak menyediakan binary i386 resmi. Script `04` sudah memilih pengganti yang support i386; script lain tetap best-effort sesuai ketersediaan paket Debian 12 i386.
 
 ## Catatan
 - Target: BIOS legacy (i686 / Pentium M).

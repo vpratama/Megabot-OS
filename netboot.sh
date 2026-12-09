@@ -11,7 +11,7 @@ if [ "$(id -u)" -ne 0 ]; then
   exec sudo "$0" "$@"
 fi
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 WORK="$ROOT_DIR/workspace/netboot"
 TFTP="$WORK/tftp"
 HTTP="$WORK/http"
