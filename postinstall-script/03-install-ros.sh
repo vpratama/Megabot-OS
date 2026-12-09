@@ -20,13 +20,14 @@ echo "Arsitektur: $ARCH"
 
 $SUDO apt-get update
 $SUDO apt-get install -y \
-  build-essential cmake git wget curl python3 python3-pip python3-venv python3-rosdep \
-  python3-rosinstall-generator python3-vcstool python3-catkin-tools \
+  build-essential cmake git wget curl python3 python3-pip python3-venv python3-rosinstall-generator \
   libboost-all-dev libtinyxml2-dev liblz4-dev libbz2-dev libconsole-bridge-dev \
   libgpgme-dev libpoco-dev libeigen3-dev || true
 
-# Fallback jika paket rosdep generator/vcstool tidak ada di repo
-$SUDO python3 -m pip install --upgrade pip setuptools wheel || true
+# Fallback jika paket rosdep generator/vcstool tidak ada di repo.
+# Catatan: setuptools dipatok <81 karena vcstool memakai pkg_resources yang sudah
+# dihapus pada setuptools >= 81 (menyebabkan vcs import gagal: No module named pkg_resources).
+$SUDO python3 -m pip install --upgrade pip 'setuptools<81' wheel || true
 $SUDO python3 -m pip install -U rosdep rosinstall_generator vcstool catkin_tools || true
 
 if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then
@@ -47,8 +48,9 @@ echo "==> Install dependencies via rosdep..."
 rosdep install --from-paths ./src --ignore-packages-from-source --rosdistro noetic -y --os=debian:bookworm || true
 
 echo "==> Build..."
-$SUDO ./src/catkin/bin/catkin_make_isolated --install -DCMAKE_BUILD_TYPE=Release -DPYTHON_EXECUTABLE=/usr/bin/python3 || \
-  catkin_make_isolated --install -DCMAKE_BUILD_TYPE=Release -DPYTHON_EXECUTABLE=/usr/bin/python3
+$SUDO catkin init || true
+cd ~/ros_catkin_ws
+$SUDO catkin build --cmake-args=-DCMAKE_BUILD_TYPE=Release -DPYTHON_EXECUTABLE=/usr/bin/python3 || true
 
 echo "==> Selesai (jika build berhasil)"
 echo "Tambahkan ke shell:"
