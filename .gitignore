@@ -1,12 +1,20 @@
-# Build artifacts / cache (workspace)
-workspace/*
-!workspace/assets/
-!workspace/assets/**
-
-# ISO output
+# ── ISO ──────────────────────────────────────────────────────────────────
+# Semua ISO diabaikan, kecuali dua ISO proyek yang memang disimpan di repo.
 iso/*.iso
+!iso/os.iso
+!iso/clonedisk.iso
 
-# Logs/temp
+# ── Folder runtime (dibuat & diisi otomatis oleh netboot.sh) ─────────────
+# /tftp/ : file boot PXE (pxelinux, modul syslinux, memdisk, splash, ISO)
+#          File boot diunduh dari paket pxelinux + syslinux-common.
+# /http/ : ISO installer, postinstall-script/, assets/, dan boot.ipxe
+#          Disalin/di-generate dari repo saat netboot.sh dijalankan.
+/tftp/
+/http/
+
+# ── Log & file sementara ─────────────────────────────────────────────────
 *.log
 *.tmp
 *.swp
+*~
+.DS_Store
