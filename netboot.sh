@@ -76,8 +76,8 @@ cleanup(){
   pkill -9 dnsmasq >/dev/null 2>&1 || true
   pkill -9 -f "http.server ${HTTP_PORT}" >/dev/null 2>&1 || true
   kill_port "$HTTP_PORT"
-  # TFTP tetap disimpan (cache file boot); HTTP dibersihkan.
-  rm -rf "$HTTP" "$HTTP_LOG" 2>/dev/null || true
+  # Both TFTP and HTTP dibersihkan saat keluar/crash
+  rm -rf "$TFTP" "$HTTP" "$HTTP_LOG" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 

@@ -15,17 +15,13 @@
 #   2   Desktop LXQt       : task-lxqt-desktop (sddm diganti Ly di 3.6)
 #   3.1 Cockpit            : web admin + socket di-enable
 #   3.2 Python 2.7         : python2 dari bullseye (i386)
-#   3.3 Erlang + RabbitMQ  : bookworm i386 + semua plugin + service
-#   3.4 User RabbitMQ      : peoplebot/peoplebot = administrator, guest dihapus
-#   3.5 ROS Noetic         : source build lengkap (desktop)
-#   3.6 Ly login manager   : Ly dihapus (tidak digunakan lagi), diganti oleh graphical.target default
+#   3.3 Erlang + RabbitMQ  : bookworm i386 + semua plugin + service\
 #   4.1 Serial debugging   : gtkterm + cutecom (GUI) + akses grup dialout
 #   4.2 Arduino IDE        : arduino 1.8.x (GUI, Java, i386)
 #   4.3 MQTT tools         : Megabot MQTT Client (GUI Tkinter + paho)
 #   4.4 AMQP tools         : Megabot AMQP Client (GUI Tkinter + pika)
 #   4.5 WebSocket tools    : Megabot WebSocket Client (GUI Tkinter + websockets)
-#   4.6 Lite XL            : build source v2.1.7 (SDL2) -> lite-xl (GUI)
-#   4.7 Markdown reader    : retext (fallback ghostwriter) (GUI)
+#   4.6 Markdown reader    : retext (fallback ghostwriter) (GUI)
 #   5   Shortcut desktop   : semua tools langkah 3 & 4 di Desktop user
 #
 # Catatan: seluruh tools pada langkah 4 adalah APLIKASI DESKTOP (GUI),
@@ -47,7 +43,7 @@ fi
 LOG=/var/log/megabot-postinstall.log
 FAILED=()
 
-# User OS utama (dipakai untuk workspace ROS & kepemilikan file).
+# User OS utama (dipakai untuk workspace kepemilikan file).
 PRIMARY_USER="$(awk -F: '$3 >= 1000 && $3 < 65534 && $7 !~ /(nologin|false)$/ {print $1; exit}' /etc/passwd)"
 [ -n "$PRIMARY_USER" ] || PRIMARY_USER=root
 PRIMARY_HOME="$(getent passwd "$PRIMARY_USER" | cut -d: -f6)"
@@ -263,9 +259,36 @@ sec_lxqt() {
       fi
       echo "Wallpaper diterapkan untuk LXQt"
     else
-      echo "Gagal mengunduh wallpaper dari server; menggunakan fallback"
-      if [ -f assets/wallpaper-16x9.png ]; then
-        cover_image assets/wallpaper-16x9.png "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h" 2>/dev/null || true
+      echo "Gagal mengunduh wallpaper dari server; mencoba fallback lokal"
+      # Cek asset di berbagai lokasi (fallback selalu dicek saat download gagal)
+      WALLPAPER_FOUND=0
+      
+      # Lokasi 1: Asset di repo (path absolut)
+      if [ -f "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/wallpaper-16x9.png" ]; then
+        cover_image "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/wallpaper-16x9.png" "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h" 2>/dev/null || true
+        WALLPAPER_FOUND=1
+      fi
+      
+      # Lokasi 2: Asset yang sudah di-install oleh netboot.sh ke http/assets/
+      if [ -f "/http/assets/wallpaper-16x9.png" ]; then
+        cover_image "/http/assets/wallpaper-16x9.png" "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h" 2>/dev/null || true
+        WALLPAPER_FOUND=1
+      fi
+      
+      # Lokasi 3: Asset di direktori sistem
+      if [ -f "/usr/share/backgrounds/wallpaper-16x9.png" ]; then
+        cover_image "/usr/share/backgrounds/wallpaper-16x9.png" "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h" 2>/dev/null || true
+        WALLPAPER_FOUND=1
+      fi
+      
+      # Lokasi 4: Asset lama di /usr/share/backgrounds/megabot-wallpaper.png
+      if [ -f "/usr/share/backgrounds/megabot-wallpaper.png" ]; then
+        cover_image "/usr/share/backgrounds/megabot-wallpaper.png" "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h" 2>/dev/null || true
+        WALLPAPER_FOUND=1
+      fi
+      
+      if [ "$WALLPAPER_FOUND" -eq 0 ]; then
+        echo "Tidak ada fallback wallpaper yang tersedia"
       fi
     fi
     rm -f "$tmp_wp"
@@ -283,7 +306,25 @@ sec_lxqt() {
         update-initramfs -u 2>/dev/null || true
       fi
     else
-      echo "Gagal mengunduh bootscreen dari server; menggunakan fallback"
+      echo "Gagal mengunduh bootscreen dari server; mencoba fallback lokal"
+      # Cek asset di berbagai lokasi
+      BOOTSCREEN_FOUND=0
+      
+      # Lokasi 1: Asset di repo
+      if [ -f "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/bootscreen-16x9.png" ]; then
+        cover_image "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/bootscreen-16x9.png" "/usr/share/plymouth/themes/megabot-bootscreen.png" "$w" "$h" 2>/dev/null || true
+        BOOTSCREEN_FOUND=1
+      fi
+      
+      # Lokasi 2: Asset di http/assets/
+      if [ -f "/http/assets/bootscreen-16x9.png" ]; then
+        cover_image "/http/assets/bootscreen-16x9.png" "/usr/share/plymouth/themes/megabot-bootscreen.png" "$w" "$h" 2>/dev/null || true
+        BOOTSCREEN_FOUND=1
+      fi
+      
+      if [ "$BOOTSCREEN_FOUND" -eq 0 ]; then
+        echo "Tidak ada fallback bootscreen yang tersedia"
+      fi
     fi
     rm -f "$tmp_boot"
   fi
@@ -306,7 +347,46 @@ sec_lxqt() {
         echo "Boot menu GRUB background terpasang (cover ${w}x${h})"
       fi
     else
-      echo "Gagal mengunduh background GRUB dari server"
+      echo "Gagal mengunduh background GRUB dari server; mencoba fallback lokal"
+      GRUB_FOUND=0
+      
+      # Lokasi 1: Asset di repo
+      if [ -f "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/bootscreen-16x9.png" ]; then
+        if cover_image "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/bootscreen-16x9.png" "/boot/grub/megabot-boot.png" "$w" "$h" 2>/dev/null; then
+          if ! grep -q '^GRUB_BACKGROUND=' /etc/default/grub; then
+            printf 'GRUB_BACKGROUND="/boot/grub/megabot-boot.png"
+' >> /etc/default/grub
+          fi
+          if ! grep -q '^GRUB_GFXMODE=' /etc/default/grub; then
+            printf 'GRUB_GFXMODE=%sx%s
+' "$w" "$h" >> /etc/default/grub
+          fi
+          command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1 || true
+          echo "Boot menu GRUB background terpasang dari fallback (cover ${w}x${h})"
+          GRUB_FOUND=1
+        fi
+      fi
+      
+      # Lokasi 2: Asset di http/assets/
+      if [ "$GRUB_FOUND" -eq 0 ] && [ -f "/http/assets/bootscreen-16x9.png" ]; then
+        if cover_image "/http/assets/bootscreen-16x9.png" "/boot/grub/megabot-boot.png" "$w" "$h" 2>/dev/null; then
+          if ! grep -q '^GRUB_BACKGROUND=' /etc/default/grub; then
+            printf 'GRUB_BACKGROUND="/boot/grub/megabot-boot.png"
+' >> /etc/default/grub
+          fi
+          if ! grep -q '^GRUB_GFXMODE=' /etc/default/grub; then
+            printf 'GRUB_GFXMODE=%sx%s
+' "$w" "$h" >> /etc/default/grub
+          fi
+          command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1 || true
+          echo "Boot menu GRUB background terpasang dari fallback (cover ${w}x${h})"
+          GRUB_FOUND=1
+        fi
+      fi
+      
+      if [ "$GRUB_FOUND" -eq 0 ]; then
+        echo "Tidak ada fallback background GRUB yang tersedia"
+      fi
     fi
     rm -f "$tmp_grub"
   fi
@@ -393,37 +473,6 @@ EOF
   rabbitmq-diagnostics -q ping
   echo "==> Selesai (Erlang + RabbitMQ)"
 }
-
-# ── 3.4 User RabbitMQ: peoplebot administrator, guest dihapus ────────────
-sec_rabbitmq_users() {
-  # Cookie Erlang ada di /var/lib/rabbitmq; arahkan HOME agar rabbitmqctl
-  # membaca cookie milik node.
-  export HOME=/var/lib/rabbitmq
-
-  echo "==> Buat user peoplebot/peoplebot (administrator, akses penuh semua vhost)..."
-  if rabbitmqctl list_users | grep -qw peoplebot; then
-    rabbitmqctl change_password peoplebot peoplebot
-  else
-    rabbitmqctl add_user peoplebot peoplebot
-  fi
-  rabbitmqctl set_user_tags peoplebot administrator
-  local vhost
-  for vhost in $(rabbitmqctl list_vhosts | tail -n +2); do
-    rabbitmqctl set_permissions -p "$vhost" peoplebot ".*" ".*" ".*"
-  done
-
-  echo "==> Hapus user guest..."
-  rabbitmqctl delete_user guest || true
-
-  echo "==> Users akhir:"
-  rabbitmqctl list_users
-  echo "==> Selesai (peoplebot administrator, guest dihapus)"
-}
-
-# ── 3.5 ROS Noetic (source build; bisa memakan waktu sangat lama) ────────
-# - ROS 2 resmi (binaries) umumnya amd64/arm64, bukan i386.
-# - ROS Noetic (ROS 1) juga tidak resmi untuk Debian 12 i386.
-# - Jalur paling realistis i386: build ROS 1 Noetic dari source (catkin).
 
 # ══════════════════════════════════════════════════════════════════════════
 # 4. Tools GUI (semua berupa aplikasi desktop, kompatibel i386)
@@ -683,7 +732,7 @@ PY_MQTT
 
 # ── 4.4 AMQP tools GUI (Tkinter + pika) ──────────────────────────────────
 # Klien desktop RabbitMQ/AMQP: declare queue, publish, consume. Default ke
-# RabbitMQ lokal user peoplebot/peoplebot (lihat langkah 3.4).
+# RabbitMQ lokal user peoplebot/peoplebot.
 sec_amqp_tools() {
   apt-get update
   apt-get install -y python3 python3-tk python3-pika amqp-tools
@@ -1039,31 +1088,6 @@ PY_WS
   echo "terpasang: Megabot WebSocket Client (GUI)"
 }
 
-# ── 4.6 Lite XL (GUI editor, build dari source karena tak ada binary i386) ─
-# v2.1.7 = rilis terakhir yang memakai SDL2 (bookworm belum punya SDL3).
-sec_litexl() {
-  apt-get update
-  apt-get install -y build-essential meson ninja-build pkg-config git \
-    libsdl2-dev libfreetype-dev libpcre2-dev liblua5.4-dev
-
-  local src=/usr/local/src/lite-xl
-  rm -rf "$src"
-  git clone --depth 1 --branch v2.1.7 https://github.com/lite-xl/lite-xl.git "$src"
-  (
-    cd "$src"
-    meson setup build --buildtype=release --prefix=/usr/local \
-      -Duse_system_lua=true --wrap-mode=nodownload
-    meson compile -C build
-    meson install -C build
-  )
-
-  command -v lite-xl >/dev/null 2>&1 || { echo "lite-xl tidak terpasang"; return 1; }
-  write_desktop /usr/share/applications/lite-xl.desktop \
-    "Lite XL" "Editor teks ringan (GUI)" \
-    "/usr/local/bin/lite-xl" "accessories-text-editor" "Utility;Development;TextEditor;"
-  echo "terpasang: Lite XL $(lite-xl --version 2>/dev/null || echo '')"
-}
-
 # ── 4.7 Markdown reader (GUI: retext, fallback ghostwriter) ───────────────
 sec_markdown_reader() {
   apt-get update
@@ -1096,9 +1120,9 @@ sec_markdown_reader() {
 # Folder Desktop user (mengikuti xdg-user-dirs / locale).
 user_desktop_dir() {
   local user="$1" home="$2" dir=""
-  if command -v xdg-user-dirs-update >/dev/null 2>&1; then
+  # if command -v xdg-user-dirs-update >/dev/null 2>&1; then
     su -s /bin/sh "$user" -c 'xdg-user-dirs-update' >/dev/null 2>&1 || true
-  fi
+  # fi
   if command -v xdg-user-dir >/dev/null 2>&1; then
     dir="$(su -s /bin/sh "$user" -c 'xdg-user-dir DESKTOP' 2>/dev/null || true)"
   fi
@@ -1209,31 +1233,12 @@ EOS
       "network-server" "Development;Network;"
   fi
 
-  # 3.5 ROS Noetic (shell dengan environment ROS)
-  for f in "$home/ros_catkin_ws/install_isolated/setup.bash" \
-           "$home/ros_catkin_ws/devel/setup.bash" \
-           /opt/ros/noetic/setup.bash; do
-    if [ -f "$f" ]; then ros_setup="$f"; break; fi
-  done
-  if [ -n "$ros_setup" ]; then
-    cat > /usr/local/bin/megabot-ros-shell <<EOS
-#!/bin/sh
-# Buka shell dengan environment ROS Noetic.
-exec /usr/local/bin/megabot-run-in-terminal bash -c 'source "$ros_setup" && exec bash'
-EOS
-    chmod 0755 /usr/local/bin/megabot-ros-shell
-    write_desktop /usr/share/applications/megabot-ros.desktop \
-      "ROS Noetic Shell" "Shell dengan environment ROS Noetic" \
-      "/usr/local/bin/megabot-ros-shell" "applications-development" "Development;Science;"
-  fi
-
   # Salin shortcut semua tools ke Desktop user, satu per aplikasi.
   echo "==> Shortcut aplikasi langkah 3 (satu per satu):"
   shortcut_app "Cockpit (Web Admin)"      /usr/share/applications/megabot-cockpit.desktop  "$dir"
   shortcut_app "Python 2.7"               /usr/share/applications/megabot-python2.desktop  "$dir"
   shortcut_app "Erlang Shell"             /usr/share/applications/megabot-erlang.desktop   "$dir"
   shortcut_app "RabbitMQ Management"      /usr/share/applications/megabot-rabbitmq.desktop "$dir"
-  shortcut_app "ROS Noetic Shell"         /usr/share/applications/megabot-ros.desktop      "$dir"
 
   echo "==> Shortcut aplikasi langkah 4 (satu per satu):"
   shortcut_app "GTKTerm (Serial)"         /usr/share/applications/gtkterm.desktop         "$dir"
@@ -1242,11 +1247,8 @@ EOS
   shortcut_app "Megabot MQTT Client"      /usr/share/applications/megabot-mqtt.desktop    "$dir"
   shortcut_app "Megabot AMQP Client"      /usr/share/applications/megabot-amqp.desktop    "$dir"
   shortcut_app "Megabot WebSocket Client" /usr/share/applications/megabot-websocket.desktop "$dir"
-  shortcut_app "Lite XL"                  /usr/share/applications/lite-xl.desktop        "$dir"
   shortcut_app "Markdown Reader"          /usr/share/applications/megabot-markdown.desktop "$dir"
 
-  # Ly (3.6) dan konfigurasi user RabbitMQ (3.4) bukan aplikasi desktop,
-  # jadi tidak dibuatkan shortcut.
   echo "shortcut desktop dibuat di: $dir"
   ls -1 "$dir"/*.desktop 2>/dev/null || true
 }
@@ -1262,15 +1264,11 @@ main() {
   try "3.1 Cockpit"                                          sec_cockpit
   try "3.2 Python 2.7 (python2)"                             sec_python2
   try "3.3 Erlang + RabbitMQ + semua plugin"                 sec_rabbitmq
-  try "3.4 User RabbitMQ (peoplebot admin, guest dihapus)"   sec_rabbitmq_users
-  try "3.5 ROS Noetic (source build, bisa lama)"                     "/home/luminaire/Unduhan/luminaire-os/megabot-os/postinstall-script/install-ros.sh"
-  #   3.6 Ly login manager   : Ly dihapus (tidak digunakan lagi), diganti oleh graphical.target default
   try "4.1 Serial debugging (gtkterm + cutecom)"             sec_serial_tools
   try "4.2 Arduino IDE (GUI)"                                sec_arduino
   try "4.3 MQTT tools (GUI client)"                          sec_mqtt_tools
   try "4.4 AMQP tools (GUI client)"                          sec_amqp_tools
   try "4.5 WebSocket tools (GUI client)"                     sec_websocket_tools
-  try "4.6 Lite XL (build source, SDL2)"                     sec_litexl
   try "4.7 Markdown reader (retext/ghostwriter)"             sec_markdown_reader
   try "5. Shortcut desktop (semua tools 3 & 4)"              sec_desktop_shortcuts
 

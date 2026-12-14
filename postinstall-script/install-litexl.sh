@@ -59,7 +59,7 @@ EOF
 
     write_desktop /usr/share/applications/lite-xl.desktop \
       "Lite XL" "Editor teks ringan (GUI)" \
-      "/usr/local/bin/lite-xl" "accessories-text-editor" "Utility;Development;TextEditor;"
+      "/usr/local/bin/lite-xl" "text-editor" "Utility;Development;TextEditor;"
 
     echo "=== Lite XL selesai terpasang ==="
   else
@@ -68,7 +68,10 @@ EOF
   fi
 }
 
-# Jalankan jika dipanggil langsung
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+# Jalankan jika dipanggil langsung atau melalui pipe (curl | bash)
+# - BASH_SOURCE[0] = $0 ketika dijalankan sebagai file script
+# - BASH_SOURCE[0] = kosong ketika dipiping dari curl
+# - Kita menjalankan jika bukan source (cek file vs pipe)
+if [ "${BASH_SOURCE[0]:-}" = "$0" ] || [ ! -t 0 ]; then
   sec_litexl
 fi

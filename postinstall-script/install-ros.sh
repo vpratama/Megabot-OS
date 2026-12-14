@@ -14,6 +14,12 @@
 # hingga puluhan menit tergantung hardware).
 set -uo pipefail
 
+# Deteksi user utama & home (mirip postinstall.sh)
+PRIMARY_USER="$(awk -F: '$3 >= 1000 && $3 < 65534 && $7 !~ /(nologin|false)$/ {print $1; exit}' /etc/passwd)"
+[ -n "$PRIMARY_USER" ] || PRIMARY_USER=root
+PRIMARY_HOME="$(getent passwd "$PRIMARY_USER" | cut -d: -f6)"
+[ -n "$PRIMARY_HOME" ] || PRIMARY_HOME=/root
+
 # Helper: write .desktop file jika belum ada
 write_desktop() {
   local file="$1" name="$2" comment="$3" exec="$4" icon="$5" cat="$6"
@@ -67,8 +73,12 @@ install_ros() {
 
   # Setuptools < 81 (vcstool pakai pkg_resources yang dihapus di >= 81)
   echo "Upgrade pip dan instal setuptools < 81..."
-  python3 -m pip install --upgrade pip 'setuptools<81' wheel --no-cache-dir || true
-  python3 -m pip install -U rosdep rosinstall_generator vcstool catkin_tools --no-cache-dir || true
+  python3 -m pip install --upgrade pip 'setuptools<81' wheel --no-cache-dir --break-system-packages || true
+  if python3 -m pip --version >/dev/null 2>&1; then
+    python3 -m pip install -U rosdep rosinstall_generator vcstool catkin_tools --no-cache-dir --break-system-packages || true
+  else
+    echo "Pip tidak terinstall, melewati upgrade pip"
+  fi
 
   # Init rosdep
   echo "Init rosdep..."
@@ -185,7 +195,10 @@ EOS
   echo "  source $ros_ws/devel/setup.bash"
 }
 
-# Jalankan jika dieksekusi langsung
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+# Jalankan jika dipanggil langsung atau melalui pipe (curl | bash)
+# - BASH_SOURCE[0] = $0 ketika dijalankan sebagai file script
+# - BASH_SOURCE[0] = kosong ketika dipiping dari curl
+# - Kita menjalankan jika bukan source (cek file vs pipe)
+if [ "${BASH_SOURCE[0]:-}" = "$0" ] || [ ! -t 0 ]; then
   install_ros
 fi
