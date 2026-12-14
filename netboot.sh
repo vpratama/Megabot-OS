@@ -340,9 +340,13 @@ EOF
   # iPXE script -> chain ke PXELINUX
   cat > "$HTTP/boot.ipxe" <<EOF
 #!ipxe
-echo Chaining iPXE to PXELINUX...
+echo "Megabot OS iPXE Boot"
 dhcp || true
-chain tftp://${IP}/pxelinux.0 || shell
+chain --ipv4 tftp://${IP}/pxelinux.0 || {
+    echo "Boot failed, trying direct ISO boot..."
+    kernel memdisk
+    initrd=os.iso
+}
 EOF
   cp -f "$HTTP/boot.ipxe" "$TFTP/boot.ipxe"
 fi

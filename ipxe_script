@@ -1,0 +1,29 @@
+#!ipxe
+echo "=== iPXE Boot Starting ==="
+echo "Server IP: ${IP}"
+echo "Attempting to chain to PXELINUX..."
+
+# Try multiple methods to boot
+# Method 1: Chain to pxelinux.0 via TFTP
+chain --tftp ${IP}::pxelinux.0 || {
+    echo "Chain method 1 failed, trying method 2..."
+}
+
+# Method 2: Try direct memdisk boot if we have the ISO
+if exist tftp://${IP}/pxelinux.0; then
+    echo "pxelinux.0 found, attempting boot..."
+    chain --reload tftp://${IP}/pxelinux.0
+} || {
+    echo "Chain method 2 failed, trying direct boot..."
+    # Try booting directly from ISO via memdisk
+    kernel memdisk
+    initrd=clonedisk.iso || initrd=os.iso
+}
+
+# Fallback: show menu if all else fails
+menu "Boot Failed - Select Option":
+    "1. Install Base OS" && kernel memdisk initrd=os.iso
+    "2. Clone Disk" && kernel memdisk initrd=clonedisk.iso
+    "3. Exit iPXE Shell" && shell
+
+echo "=== iPXE Boot Complete ==="
