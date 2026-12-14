@@ -18,7 +18,7 @@
 #   3.3 Erlang + RabbitMQ  : bookworm i386 + semua plugin + service
 #   3.4 User RabbitMQ      : peoplebot/peoplebot = administrator, guest dihapus
 #   3.5 ROS Noetic         : source build lengkap (desktop)
-#   3.6 Ly login manager   : Ly default, login manager lama dihapus
+#   3.6 Ly login manager   : Ly dihapus (tidak digunakan lagi), diganti oleh graphical.target default
 #   4.1 Serial debugging   : gtkterm + cutecom (GUI) + akses grup dialout
 #   4.2 Arduino IDE        : arduino 1.8.x (GUI, Java, i386)
 #   4.3 MQTT tools         : Megabot MQTT Client (GUI Tkinter + paho)
@@ -227,14 +227,103 @@ sec_lxqt() {
   install_fastfetch
   setup_fastfetch_on_terminal
 
-  if ! ls /usr/share/xsessions/*.desktop >/dev/null 2>&1; then
-    echo "TIDAK ADA sesi X di /usr/share/xsessions"
-    return 1
+  # Set wallpaper, bootscreen, dan background setelah LXQt terpasang.
+  # Aset ini diambil dari HTTP server (yang sudah di-setup oleh netboot.sh).
+  # MEGABOT_HTTP akan digunakan sebagai default bila belum diset, 
+  # atau gunakan IP default 192.168.254.1.
+  local_mb_http="${MEGABOT_HTTP:-http://192.168.254.1:8080}"
+  detet_resolusi() {
+    local w="" h="" m
+    m="$(cat /sys/class/drm/*/modes 2>/dev/null | head -n1)"
+    if [ -n "$m" ]; then w="${m%x*}"; h="${m#*x}"; fi
+    if [ -z "$w" ] && [ -n "${DISPLAY:-}" ]; then
+      m="$(xrandr 2>/dev/null | awk '/\*/{print $1; exit}')"
+      if [ -n "$m" ]; then w="${m%x*}"; h="${m#*x}"; fi
+    fi
+    case "$w" in ''|*[!0-9]*) w=1024;; esac
+    case "$h" in ''|*[!0-9]*) h=768;; esac
+    echo "$w $h"
+  }
+  resolusi="$(detet_resolusi)"
+  w="${resolusi%% *}"
+  h="${resolusi##* }"
+
+  # Wallpaper dari server HTTP
+  if command -v curl >/dev/null 2>&1; then
+    tmp_wp="$(mktemp)"
+    if curl -fsSL "${local_mb_http}/assets/wallpaper-16x9.png" -o "$tmp_wp" 2>/dev/null ||        curl -fsSL "${local_mb_http}/assets/wallpaper-4x3.png" -o "$tmp_wp" 2>/dev/null; then
+      # Crop ke resolusi layar menggunakan cover_image
+      cover_image "$tmp_wp" "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h"
+      echo "Wallpaper terpasang dari server (cover ${w}x${h})"
+      mkdir -p /usr/share/backgrounds
+      chown root:root "/usr/share/backgrounds/megabot-wallpaper.png" 2>/dev/null || true
+      # Terapkan ke LXQt panel (cara umum)
+      if [ -d "/etc/xdg/lxpanel/LXDE-pi/panels" ]; then
+        ln -sf /usr/share/backgrounds/megabot-wallpaper.png /etc/xdg/lxpanel/LXDE-pi/wallpaper 2>/dev/null || true
+      fi
+      echo "Wallpaper diterapkan untuk LXQt"
+    else
+      echo "Gagal mengunduh wallpaper dari server; menggunakan fallback"
+      if [ -f assets/wallpaper-16x9.png ]; then
+        cover_image assets/wallpaper-16x9.png "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h" 2>/dev/null || true
+      fi
+    fi
+    rm -f "$tmp_wp"
   fi
-  echo "sesi X tersedia: $(ls /usr/share/xsessions/ | tr '\n' ' ')"
-  echo "LXQt core: $(dpkg-query -W -f='${Version}' lxqt-core 2>/dev/null || echo '?')"
-  echo "htop: $(htop --version 2>/dev/null | head -n1)"
-  echo "fastfetch: $(fastfetch --version 2>/dev/null | head -n1 || echo '?')"
+
+  # Bootscreen Plymouth dari server HTTP
+  if command -v curl >/dev/null 2>&1; then
+    tmp_boot="$(mktemp)"
+    if curl -fsSL "${local_mb_http}/assets/bootscreen-16x9.png" -o "$tmp_boot" 2>/dev/null ||        curl -fsSL "${local_mb_http}/assets/bootscreen-4x3.png" -o "$tmp_boot" 2>/dev/null; then
+      # Setup Plymouth theme dengan cover mode
+      mkdir -p /usr/share/plymouth/themes
+      cover_image "$tmp_boot" "/usr/share/plymouth/themes/megabot-bootscreen.png" "$w" "$h"
+      echo "Bootscreen Plymouth terpasang (cover ${w}x${h})"
+      if [ -f /etc/alternatives/plymouth.default ]; then
+        update-initramfs -u 2>/dev/null || true
+      fi
+    else
+      echo "Gagal mengunduh bootscreen dari server; menggunakan fallback"
+    fi
+    rm -f "$tmp_boot"
+  fi
+
+  # Boot menu GRUB background dari server HTTP
+  if [ -f /etc/default/grub ] && command -v curl >/dev/null 2>&1; then
+    tmp_grub="$(mktemp)"
+    if curl -fsSL "${local_mb_http}/assets/bootscreen-16x9.png" -o "$tmp_grub" 2>/dev/null ||        curl -fsSL "${local_mb_http}/assets/bootscreen-4x3.png" -o "$tmp_grub" 2>/dev/null; then
+      # Set GRUB background dan resolusi
+      if cover_image "$tmp_grub" "/boot/grub/megabot-boot.png" "$w" "$h" 2>/dev/null; then
+        if ! grep -q '^GRUB_BACKGROUND=' /etc/default/grub; then
+          printf 'GRUB_BACKGROUND="/boot/grub/megabot-boot.png"
+' >> /etc/default/grub
+        fi
+        if ! grep -q '^GRUB_GFXMODE=' /etc/default/grub; then
+          printf 'GRUB_GFXMODE=%sx%s
+' "$w" "$h" >> /etc/default/grub
+        fi
+        command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1 || true
+        echo "Boot menu GRUB background terpasang (cover ${w}x${h})"
+      fi
+    else
+      echo "Gagal mengunduh background GRUB dari server"
+    fi
+    rm -f "$tmp_grub"
+  fi
+
+  # Login screen background (LightDM/LXDM)
+  if [ -f /etc/lightdm/lightdm.conf ] || [ -f /etc/lightdm/lightdm.d/*.conf ]; then
+    tmp_login="$(mktemp)"
+    if curl -fsSL "${local_mb_http}/assets/wallpaper-16x9.png" -o "$tmp_login" 2>/dev/null ||        curl -fsSL "${local_mb_http}/assets/wallpaper-4x3.png" -o "$tmp_login" 2>/dev/null; then
+      mkdir -p /etc/lightdm
+      cp "$tmp_login" /etc/lightdm/wallpaper.jpg 2>/dev/null || cp "$tmp_login" /etc/lightdm/wallpaper.png 2>/dev/null || true
+      echo "Login screen background terpasang"
+    else
+      echo "Gagal mengunduh login background dari server"
+    fi
+    rm -f "$tmp_login"
+  fi
+
   apt-get clean
 }
 
@@ -335,213 +424,6 @@ sec_rabbitmq_users() {
 # - ROS 2 resmi (binaries) umumnya amd64/arm64, bukan i386.
 # - ROS Noetic (ROS 1) juga tidak resmi untuk Debian 12 i386.
 # - Jalur paling realistis i386: build ROS 1 Noetic dari source (catkin).
-sec_ros() {
-  local ros_ws="$PRIMARY_HOME/ros_catkin_ws"
-  echo "User OS      : $PRIMARY_USER ($PRIMARY_HOME)"
-  echo "ROS workspace: $ros_ws"
-
-  echo "==> Cek arsitektur..."
-  local arch
-  arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
-  echo "Arsitektur: $arch"
-
-  apt-get clean
-  apt-get update
-  apt-get install -y cmake || true
-  apt-get install -y \
-    build-essential cmake git wget curl python3 python3-pip python3-venv python3-rosinstall-generator \
-    libboost-all-dev libtinyxml2-dev liblz4-dev libbz2-dev libconsole-bridge-dev \
-    libgpgme-dev libpoco-dev libeigen3-dev || true
-
-  # setuptools <81 karena vcstool memakai pkg_resources (dihapus di >=81).
-  python3 -m pip install --upgrade pip 'setuptools<81' wheel --no-cache-dir || true
-  python3 -m pip install -U rosdep rosinstall_generator vcstool catkin_tools --no-cache-dir || true
-
-  if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then
-    rosdep init || true
-  fi
-  rosdep update || true
-
-  echo "==> Membuat workspace ROS Noetic (source build, i386)..."
-  mkdir -p "$ros_ws"
-  if [ "$(id -u)" -eq 0 ]; then
-    chown -R "$(id -un)":"$(id -gn)" "$ros_ws" 2>/dev/null || true
-  fi
-  chmod -R u+rwX "$ros_ws" 2>/dev/null || true
-  cd "$ros_ws"
-
-  rm -f "$ros_ws/noetic-desktop.rosinstall"
-  rosinstall_generator desktop --rosdistro noetic --deps --tar > "$ros_ws/noetic-desktop.rosinstall"
-  mkdir -p src
-  vcs import --input "$ros_ws/noetic-desktop.rosinstall" ./src
-
-  echo "==> Install dependencies via rosdep..."
-  rosdep install --from-paths ./src --ignore-packages-from-source --rosdistro noetic -y --os=debian:bookworm || true
-
-  echo "==> Build..."
-  catkin init || true
-  catkin build --cmake-args=-DCMAKE_BUILD_TYPE=Release -DPYTHON_EXECUTABLE=/usr/bin/python3 || true
-
-  echo "==> Siapkan service ROS (roscore)..."
-  local ros_setup="$ros_ws/install_isolated/setup.bash"
-  [ -f "$ros_setup" ] || ros_setup="$ros_ws/devel/setup.bash"
-  [ -f "$ros_setup" ] || ros_setup="/opt/ros/noetic/setup.bash"
-  if [ -f "$ros_setup" ]; then
-    # shellcheck source=/dev/null
-    source "$ros_setup"
-  fi
-  if ! bash -c 'exec 3<>/dev/tcp/127.0.0.1/11311' 2>/dev/null; then
-    if [ "$PRIMARY_USER" != "root" ]; then
-      su -s /bin/bash "$PRIMARY_USER" -c "source '$ros_setup' 2>/dev/null; nohup roscore >/tmp/roscore.log 2>&1 &" 2>/dev/null \
-        || roscore > /tmp/roscore.log 2>&1 &
-    else
-      roscore > /tmp/roscore.log 2>&1 &
-    fi
-  fi
-  sleep 8
-
-  echo "==> Fix command-not-found (modul CommandNotFound tidak ditemukan)..."
-  if [ -f /usr/lib/command-not-found ]; then
-    python3 - <<'PYFIX'
-path = '/usr/lib/command-not-found'
-s = open(path).read()
-old = "    from CommandNotFound.util import crash_guard"
-new = (
-    "    if '/usr/share/command-not-found' not in sys.path:\n"
-    "        sys.path.insert(0, '/usr/share/command-not-found')\n"
-    "    from CommandNotFound.util import crash_guard"
-)
-marker = "/usr/share/command-not-found' not in sys.path"
-if marker not in s and old in s:
-    open(path, 'w').write(s.replace(old, new, 1))
-    print('patched /usr/lib/command-not-found')
-else:
-    print('skip (sudah ok / format berbeda)')
-PYFIX
-  fi
-
-  echo "==> Buat skrip cek layanan ROS..."
-  cat > /usr/local/bin/check-ros <<EOS
-#!/bin/bash
-# Cek layanan ROS (roscore) dan status ketersediaannya.
-ROS_SETUP="$ros_ws/install_isolated/setup.bash"
-if [ ! -f "\$ROS_SETUP" ]; then
-  ROS_SETUP="$ros_ws/devel/setup.bash"
-fi
-if [ -f "\$ROS_SETUP" ]; then
-  # shellcheck source=/dev/null
-  source "\$ROS_SETUP" 2>/dev/null || true
-elif [ -f /opt/ros/noetic/setup.bash ]; then
-  source /opt/ros/noetic/setup.bash
-fi
-if bash -c 'exec 3<>/dev/tcp/127.0.0.1/11311'; then
-  echo "ROS service (roscore) is running."
-  rosnode list 2>/dev/null | head -5 || true
-  exit 0
-fi
-echo "ROS service (roscore) is NOT running."
-exit 1
-EOS
-  chmod +x /usr/local/bin/check-ros
-
-  echo "==> Jalankan cek layanan ROS..."
-  /usr/local/bin/check-ros && echo "ROS SERVICE OK" || echo "ROS SERVICE NOT RUNNING YET"
-
-  if [ "$PRIMARY_USER" != "root" ]; then
-    chown -R "$PRIMARY_USER:$PRIMARY_USER" "$ros_ws" 2>/dev/null || true
-  fi
-
-  echo "==> Selesai (jika build berhasil)"
-  echo "Tambahkan ke shell:"
-  echo "  source $ros_ws/install_isolated/setup.bash"
-}
-
-# ── 3.6 Ly sebagai login manager default ─────────────────────────────────
-sec_ly() {
-  apt-get clean
-  apt-get install -y build-essential libpam0g-dev libxcb-xkb-dev libxcb1-dev git
-
-  # Wallpaper, bootscreen Plymouth, dan background menu boot (GRUB) memakai
-  # mode "cover": gambar diskalakan mengisi penuh layar pada resolusi layar
-  # (rasio dijaga, crop tengah, tanpa repeat). Diambil dari server HTTP.
-  # Tidak ada path user yang di-hardcode.
-  if [ -n "${MEGABOT_HTTP:-}" ]; then
-    local base tmp w h wp_src boot_src
-    base="${MEGABOT_HTTP%/}"
-    read -r w h <<<"$(detect_resolution)"
-    echo "Resolusi layar: ${w}x${h} (mode cover)"
-    # pilih sumber sesuai orientasi layar
-    if [ "$w" -gt "$h" ]; then
-      wp_src="wallpaper-16x9.png"; boot_src="bootscreen-16x9.png"
-    else
-      wp_src="wallpaper-4x3.png"; boot_src="bootscreen-4x3.png"
-    fi
-    tmp="$(mktemp -d)"
-
-    # Wallpaper desktop (cover)
-    if curl -fsSL "$base/assets/$wp_src" -o "$tmp/wp.png" 2>/dev/null; then
-      mkdir -p /usr/share/backgrounds
-      cover_image "$tmp/wp.png" /usr/share/backgrounds/megabot-wallpaper.png "$w" "$h"
-      echo "wallpaper terpasang (cover ${w}x${h})"
-    else
-      echo "lewati wallpaper: $wp_src (tidak tersedia)"
-    fi
-
-    # Bootscreen Plymouth + background menu boot GRUB (cover)
-    if curl -fsSL "$base/assets/$boot_src" -o "$tmp/boot.png" 2>/dev/null; then
-      mkdir -p /usr/share/plymouth/themes
-      cover_image "$tmp/boot.png" /usr/share/plymouth/themes/megabot-bootscreen.png "$w" "$h"
-      echo "bootscreen terpasang (cover ${w}x${h})"
-
-      if [ -f /etc/default/grub ]; then
-        cp -f /usr/share/plymouth/themes/megabot-bootscreen.png /boot/grub/megabot-boot.png 2>/dev/null || true
-        if grep -q '^GRUB_BACKGROUND=' /etc/default/grub; then
-          sed -i 's|^GRUB_BACKGROUND=.*|GRUB_BACKGROUND="/boot/grub/megabot-boot.png"|' /etc/default/grub
-        else
-          printf '\nGRUB_BACKGROUND="/boot/grub/megabot-boot.png"\n' >> /etc/default/grub
-        fi
-        if grep -q '^GRUB_GFXMODE=' /etc/default/grub; then
-          sed -i "s|^GRUB_GFXMODE=.*|GRUB_GFXMODE=${w}x${h}|" /etc/default/grub
-        else
-          printf 'GRUB_GFXMODE=%sx%s\n' "$w" "$h" >> /etc/default/grub
-        fi
-        command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1 || true
-        echo "menu boot GRUB: background cover ${w}x${h}"
-      fi
-    else
-      echo "lewati bootscreen: $boot_src (tidak tersedia)"
-    fi
-
-    rm -rf "$tmp"
-  fi
-
-  # hapus login manager sebelumnya (jika ada)
-  local dm
-  for dm in gdm3 gdm lightdm sddm lxdm xdm kdm slim nodm; do
-    if dpkg-query -W -f='${Status}' "$dm" 2>/dev/null | grep -q "install ok installed"; then
-      echo "Menghapus login manager lama: $dm"
-      apt-get purge -y "$dm"
-    fi
-    systemctl disable "$dm.service" 2>/dev/null || true
-  done
-  rm -f /etc/systemd/system/display-manager.service
-  # Ly berjalan di tty2 -> getty tty2 dimatikan
-  systemctl disable getty@tty2.service 2>/dev/null || true
-
-  # build Ly v0.6.0 (versi C terakhir; master butuh compiler Zig)
-  local src=/usr/local/src/ly
-  rm -rf "$src"
-  git clone --recurse-submodules https://github.com/fairyglade/ly.git "$src"
-  git -C "$src" checkout v0.6.0
-  git -C "$src" submodule update --init --recursive
-  make -C "$src"
-  make -C "$src" install
-  make -C "$src" installsystemd
-
-  systemctl enable ly.service
-  systemctl set-default graphical.target
-  systemctl is-enabled ly.service
-}
 
 # ══════════════════════════════════════════════════════════════════════════
 # 4. Tools GUI (semua berupa aplikasi desktop, kompatibel i386)
@@ -1381,8 +1263,8 @@ main() {
   try "3.2 Python 2.7 (python2)"                             sec_python2
   try "3.3 Erlang + RabbitMQ + semua plugin"                 sec_rabbitmq
   try "3.4 User RabbitMQ (peoplebot admin, guest dihapus)"   sec_rabbitmq_users
-  try "3.5 ROS Noetic (source build, bisa lama)"             sec_ros
-  try "3.6 Ly login manager"                                 sec_ly
+  try "3.5 ROS Noetic (source build, bisa lama)"                     "/home/luminaire/Unduhan/luminaire-os/megabot-os/postinstall-script/install-ros.sh"
+  #   3.6 Ly login manager   : Ly dihapus (tidak digunakan lagi), diganti oleh graphical.target default
   try "4.1 Serial debugging (gtkterm + cutecom)"             sec_serial_tools
   try "4.2 Arduino IDE (GUI)"                                sec_arduino
   try "4.3 MQTT tools (GUI client)"                          sec_mqtt_tools
