@@ -54,6 +54,12 @@ Terminal=false
 Categories=$cat
 EOF
       chmod 0644 "$file"
+      # Set ownership to current user so desktop environment can read it
+      if [ -n "$SUDO_USER" ]; then
+        chown "$SUDO_USER:$SUDO_USER" "$file" 2>/dev/null || true
+      elif [ -n "$USER" ]; then
+        chown "$USER:$USER" "$file" 2>/dev/null || true
+      fi
       echo "Desktop entry dibuat: $file"
     }
 

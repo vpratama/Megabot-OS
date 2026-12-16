@@ -12,7 +12,7 @@
 #
 # Urutan langkah:
 #   1   Tools dasar        : ssh, sudo, curl, net-tools, traceroute
-#   2   Desktop LXQt       : task-lxqt-desktop (sddm diganti Ly di 3.6)
+#   2   Cockpit            : web admin + socket di-enable
 #   3.1 Cockpit            : web admin + socket di-enable
 #   3.2 Python 2.7         : python2 dari bullseye (i386)
 #   3.3 Erlang + RabbitMQ  : bookworm i386 + semua plugin + service\
@@ -21,8 +21,9 @@
 #   4.3 MQTT tools         : Megabot MQTT Client (GUI Tkinter + paho)
 #   4.4 AMQP tools         : Megabot AMQP Client (GUI Tkinter + pika)
 #   4.5 WebSocket tools    : Megabot WebSocket Client (GUI Tkinter + websockets)
-#   4.6 Markdown reader    : retext (fallback ghostwriter) (GUI)
+#   4.7 Markdown reader    : retext (fallback ghostwriter) (GUI)
 #   5   Shortcut desktop   : semua tools langkah 3 & 4 di Desktop user
+#  11   Shortcut desktop   : semua tools langkah 3 & 4 di Desktop user
 #
 # Catatan: seluruh tools pada langkah 4 adalah APLIKASI DESKTOP (GUI),
 # kompatibel i386. Untuk MQTT/AMQP/WebSocket tidak ada paket GUI i386 di
@@ -211,203 +212,6 @@ EOF
 }
 
 # ── 2. Desktop lengkap LXQt ───────────────────────────────────────────────
-sec_lxqt() {
-  if ! apt-get install -y task-lxqt-desktop; then
-    echo "task-lxqt-desktop gagal; fallback: lxqt + xserver-xorg"
-    apt-get install -y lxqt xserver-xorg
-  fi
-
-  # Utilitas tambahan desktop: htop + fastfetch (auto-run di terminal GUI),
-  # serta xdg-utils/xdg-user-dirs untuk shortcut dan folder Desktop.
-  apt-get install -y htop xdg-utils xdg-user-dirs
-  install_fastfetch
-  setup_fastfetch_on_terminal
-
-  # Set wallpaper, bootscreen, dan background setelah LXQt terpasang.
-  # Aset ini diambil dari HTTP server (yang sudah di-setup oleh netboot.sh).
-  # MEGABOT_HTTP akan digunakan sebagai default bila belum diset, 
-  # atau gunakan IP default 192.168.254.1.
-  local_mb_http="${MEGABOT_HTTP:-http://192.168.254.1:8080}"
-  detet_resolusi() {
-    local w="" h="" m
-    m="$(cat /sys/class/drm/*/modes 2>/dev/null | head -n1)"
-    if [ -n "$m" ]; then w="${m%x*}"; h="${m#*x}"; fi
-    if [ -z "$w" ] && [ -n "${DISPLAY:-}" ]; then
-      m="$(xrandr 2>/dev/null | awk '/\*/{print $1; exit}')"
-      if [ -n "$m" ]; then w="${m%x*}"; h="${m#*x}"; fi
-    fi
-    case "$w" in ''|*[!0-9]*) w=1024;; esac
-    case "$h" in ''|*[!0-9]*) h=768;; esac
-    echo "$w $h"
-  }
-  resolusi="$(detet_resolusi)"
-  w="${resolusi%% *}"
-  h="${resolusi##* }"
-
-  # Wallpaper dari server HTTP
-  if command -v curl >/dev/null 2>&1; then
-    tmp_wp="$(mktemp)"
-    if curl -fsSL "${local_mb_http}/assets/wallpaper-16x9.png" -o "$tmp_wp" 2>/dev/null ||        curl -fsSL "${local_mb_http}/assets/wallpaper-4x3.png" -o "$tmp_wp" 2>/dev/null; then
-      # Crop ke resolusi layar menggunakan cover_image
-      cover_image "$tmp_wp" "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h"
-      echo "Wallpaper terpasang dari server (cover ${w}x${h})"
-      mkdir -p /usr/share/backgrounds
-      chown root:root "/usr/share/backgrounds/megabot-wallpaper.png" 2>/dev/null || true
-      # Terapkan ke LXQt panel (cara umum)
-      if [ -d "/etc/xdg/lxpanel/LXDE-pi/panels" ]; then
-        ln -sf /usr/share/backgrounds/megabot-wallpaper.png /etc/xdg/lxpanel/LXDE-pi/wallpaper 2>/dev/null || true
-      fi
-      echo "Wallpaper diterapkan untuk LXQt"
-    else
-      echo "Gagal mengunduh wallpaper dari server; mencoba fallback lokal"
-      # Cek asset di berbagai lokasi (fallback selalu dicek saat download gagal)
-      WALLPAPER_FOUND=0
-      
-      # Lokasi 1: Asset di repo (path absolut)
-      if [ -f "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/wallpaper-16x9.png" ]; then
-        cover_image "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/wallpaper-16x9.png" "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h" 2>/dev/null || true
-        WALLPAPER_FOUND=1
-      fi
-      
-      # Lokasi 2: Asset yang sudah di-install oleh netboot.sh ke http/assets/
-      if [ -f "/http/assets/wallpaper-16x9.png" ]; then
-        cover_image "/http/assets/wallpaper-16x9.png" "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h" 2>/dev/null || true
-        WALLPAPER_FOUND=1
-      fi
-      
-      # Lokasi 3: Asset di direktori sistem
-      if [ -f "/usr/share/backgrounds/wallpaper-16x9.png" ]; then
-        cover_image "/usr/share/backgrounds/wallpaper-16x9.png" "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h" 2>/dev/null || true
-        WALLPAPER_FOUND=1
-      fi
-      
-      # Lokasi 4: Asset lama di /usr/share/backgrounds/megabot-wallpaper.png
-      if [ -f "/usr/share/backgrounds/megabot-wallpaper.png" ]; then
-        cover_image "/usr/share/backgrounds/megabot-wallpaper.png" "/usr/share/backgrounds/megabot-wallpaper.png" "$w" "$h" 2>/dev/null || true
-        WALLPAPER_FOUND=1
-      fi
-      
-      if [ "$WALLPAPER_FOUND" -eq 0 ]; then
-        echo "Tidak ada fallback wallpaper yang tersedia"
-      fi
-    fi
-    rm -f "$tmp_wp"
-  fi
-
-  # Bootscreen Plymouth dari server HTTP
-  if command -v curl >/dev/null 2>&1; then
-    tmp_boot="$(mktemp)"
-    if curl -fsSL "${local_mb_http}/assets/bootscreen-16x9.png" -o "$tmp_boot" 2>/dev/null ||        curl -fsSL "${local_mb_http}/assets/bootscreen-4x3.png" -o "$tmp_boot" 2>/dev/null; then
-      # Setup Plymouth theme dengan cover mode
-      mkdir -p /usr/share/plymouth/themes
-      cover_image "$tmp_boot" "/usr/share/plymouth/themes/megabot-bootscreen.png" "$w" "$h"
-      echo "Bootscreen Plymouth terpasang (cover ${w}x${h})"
-      if [ -f /etc/alternatives/plymouth.default ]; then
-        update-initramfs -u 2>/dev/null || true
-      fi
-    else
-      echo "Gagal mengunduh bootscreen dari server; mencoba fallback lokal"
-      # Cek asset di berbagai lokasi
-      BOOTSCREEN_FOUND=0
-      
-      # Lokasi 1: Asset di repo
-      if [ -f "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/bootscreen-16x9.png" ]; then
-        cover_image "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/bootscreen-16x9.png" "/usr/share/plymouth/themes/megabot-bootscreen.png" "$w" "$h" 2>/dev/null || true
-        BOOTSCREEN_FOUND=1
-      fi
-      
-      # Lokasi 2: Asset di http/assets/
-      if [ -f "/http/assets/bootscreen-16x9.png" ]; then
-        cover_image "/http/assets/bootscreen-16x9.png" "/usr/share/plymouth/themes/megabot-bootscreen.png" "$w" "$h" 2>/dev/null || true
-        BOOTSCREEN_FOUND=1
-      fi
-      
-      if [ "$BOOTSCREEN_FOUND" -eq 0 ]; then
-        echo "Tidak ada fallback bootscreen yang tersedia"
-      fi
-    fi
-    rm -f "$tmp_boot"
-  fi
-
-  # Boot menu GRUB background dari server HTTP
-  if [ -f /etc/default/grub ] && command -v curl >/dev/null 2>&1; then
-    tmp_grub="$(mktemp)"
-    if curl -fsSL "${local_mb_http}/assets/bootscreen-16x9.png" -o "$tmp_grub" 2>/dev/null ||        curl -fsSL "${local_mb_http}/assets/bootscreen-4x3.png" -o "$tmp_grub" 2>/dev/null; then
-      # Set GRUB background dan resolusi
-      if cover_image "$tmp_grub" "/boot/grub/megabot-boot.png" "$w" "$h" 2>/dev/null; then
-        if ! grep -q '^GRUB_BACKGROUND=' /etc/default/grub; then
-          printf 'GRUB_BACKGROUND="/boot/grub/megabot-boot.png"
-' >> /etc/default/grub
-        fi
-        if ! grep -q '^GRUB_GFXMODE=' /etc/default/grub; then
-          printf 'GRUB_GFXMODE=%sx%s
-' "$w" "$h" >> /etc/default/grub
-        fi
-        command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1 || true
-        echo "Boot menu GRUB background terpasang (cover ${w}x${h})"
-      fi
-    else
-      echo "Gagal mengunduh background GRUB dari server; mencoba fallback lokal"
-      GRUB_FOUND=0
-      
-      # Lokasi 1: Asset di repo
-      if [ -f "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/bootscreen-16x9.png" ]; then
-        if cover_image "/home/luminaire/Unduhan/luminaire-os/megabot-os/assets/bootscreen-16x9.png" "/boot/grub/megabot-boot.png" "$w" "$h" 2>/dev/null; then
-          if ! grep -q '^GRUB_BACKGROUND=' /etc/default/grub; then
-            printf 'GRUB_BACKGROUND="/boot/grub/megabot-boot.png"
-' >> /etc/default/grub
-          fi
-          if ! grep -q '^GRUB_GFXMODE=' /etc/default/grub; then
-            printf 'GRUB_GFXMODE=%sx%s
-' "$w" "$h" >> /etc/default/grub
-          fi
-          command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1 || true
-          echo "Boot menu GRUB background terpasang dari fallback (cover ${w}x${h})"
-          GRUB_FOUND=1
-        fi
-      fi
-      
-      # Lokasi 2: Asset di http/assets/
-      if [ "$GRUB_FOUND" -eq 0 ] && [ -f "/http/assets/bootscreen-16x9.png" ]; then
-        if cover_image "/http/assets/bootscreen-16x9.png" "/boot/grub/megabot-boot.png" "$w" "$h" 2>/dev/null; then
-          if ! grep -q '^GRUB_BACKGROUND=' /etc/default/grub; then
-            printf 'GRUB_BACKGROUND="/boot/grub/megabot-boot.png"
-' >> /etc/default/grub
-          fi
-          if ! grep -q '^GRUB_GFXMODE=' /etc/default/grub; then
-            printf 'GRUB_GFXMODE=%sx%s
-' "$w" "$h" >> /etc/default/grub
-          fi
-          command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1 || true
-          echo "Boot menu GRUB background terpasang dari fallback (cover ${w}x${h})"
-          GRUB_FOUND=1
-        fi
-      fi
-      
-      if [ "$GRUB_FOUND" -eq 0 ]; then
-        echo "Tidak ada fallback background GRUB yang tersedia"
-      fi
-    fi
-    rm -f "$tmp_grub"
-  fi
-
-  # Login screen background (LightDM/LXDM)
-  if [ -f /etc/lightdm/lightdm.conf ] || [ -f /etc/lightdm/lightdm.d/*.conf ]; then
-    tmp_login="$(mktemp)"
-    if curl -fsSL "${local_mb_http}/assets/wallpaper-16x9.png" -o "$tmp_login" 2>/dev/null ||        curl -fsSL "${local_mb_http}/assets/wallpaper-4x3.png" -o "$tmp_login" 2>/dev/null; then
-      mkdir -p /etc/lightdm
-      cp "$tmp_login" /etc/lightdm/wallpaper.jpg 2>/dev/null || cp "$tmp_login" /etc/lightdm/wallpaper.png 2>/dev/null || true
-      echo "Login screen background terpasang"
-    else
-      echo "Gagal mengunduh login background dari server"
-    fi
-    rm -f "$tmp_login"
-  fi
-
-  apt-get clean
-}
-
-# ── 3.1 Cockpit ───────────────────────────────────────────────────────────
 sec_cockpit() {
   apt-get update
   apt-get install -y cockpit
@@ -1260,8 +1064,7 @@ main() {
   echo "User utama : $PRIMARY_USER ($PRIMARY_HOME)"
 
   try "1. Tools dasar (ssh, sudo, curl, net-tools, traceroute)" sec_base_tools
-  try "2. Desktop LXQt"                                       sec_lxqt
-  try "3.1 Cockpit"                                          sec_cockpit
+  try "2. Cockpit"                                          sec_cockpit
   try "3.2 Python 2.7 (python2)"                             sec_python2
   try "3.3 Erlang + RabbitMQ + semua plugin"                 sec_rabbitmq
   try "4.1 Serial debugging (gtkterm + cutecom)"             sec_serial_tools
